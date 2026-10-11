@@ -38,6 +38,22 @@ int main() {
         return response;
     });
 
+    // WebSocket маршрут для чата в реальном времени (на том же порту)
+    CROW_WEBSOCKET_ROUTE(app, "/ws")
+        .onopen([&](crow::websocket::connection& conn) {
+            fmt::print("[WebSocket] Новое подключение: {}\n", conn.get_remote_ip());
+        })
+        .onclose([&](crow::websocket::connection& /*conn*/, const std::string& reason, uint16_t status_code) {
+            fmt::print("[WebSocket] Клиент отключился (код: {}, причина: {})\n", status_code, reason);
+        })
+        .onmessage([&](crow::websocket::connection& conn, const std::string& data, bool is_binary) {
+            if (!is_binary) {
+                fmt::print("[WebSocket] Получено сообщение: {}\n", data);
+                // Эхо-ответ клиенту
+                conn.send_text(data);
+            }
+        });
+
     // Обработка preflight CORS запросов
     CROW_ROUTE(app, "/<path>")
         .methods(crow::HTTPMethod::OPTIONS)([](const std::string&) {
