@@ -1,0 +1,188 @@
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { User, KeyPairData, UserCredentials } from '../types';
+import { api } from '../services/api';
+import { wsClient } from '../services/websocket';
+import { CryptoService } from '../security/crypto/crypto';
+
+interface AuthContextType {
+  user: User | null;
+  token: string | null;
+  keysData: KeyPairData | null;
+  sessionAesKey: CryptoKey | null;
+  sessionAesBase64: string | null;
+  isLoading: boolean;
+  login: (credentials: UserCredentials) => Promise<void>;
+  register: (credentials: UserCredentials) => Promise<void>;
+  logout: () => void;
+  updateUserPublicKey: (publicKeyPem: string) => void;
+}
+
+const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [user, setUser] = useState<User | null>(null);
+  const [token, setToken] = useState<string | null>(() => localStorage.getItem('messenger_auth_token'));
+  const [keysData, setKeysData] = useState<KeyPairData | null>(null);
+  const [sessionAesKey, setSessionAesKey] = useState<CryptoKey | null>(null);
+  const [sessionAesBase64, setSessionAesBase64] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+
+  // Initialize RSA Keypair & AES Session Key for current user
+  const initCryptoForUser = useCallback(async (username: string) => {
+    try {
+      const storedKeys = localStorage.getItem(`messenger_keys_${username}`);
+      let userKeys: KeyPairData;
+
+      if (storedKeys) {
+        userKeys = JSON.parse(storedKeys);
+      } else {
+        const generated = await CryptoService.generateUserKeys();
+        userKeys = generated.data;
+        localStorage.setItem(`messenger_keys_${username}`, JSON.stringify(userKeys));
+      }
+      setKeysData(userKeys);
+
+      // AES Session key
+      const storedAes = sessionStorage.getItem(`messenger_session_aes_${username}`);
+      if (storedAes) {
+        const aes = await CryptoService.importAesKey(storedAes);
+        setSessionAesKey(aes);
+        setSessionAesBase64(storedAes);
+      } else {
+        const newAes = await CryptoService.generateAesKey();
+        const base64Aes = await CryptoService.exportAesKey(newAes);
+        sessionStorage.setItem(`messenger_session_aes_${username}`, base64Aes);
+        setSessionAesKey(newAes);
+        setSessionAesBase64(base64Aes);
+      }
+    } catch (err) {
+      console.error('Failed to init crypto in AuthProvider:', err);
+    }
+  }, []);
+
+  // Restore authenticated session on mount
+  useEffect(() => {
+    let isMounted = true;
+
+    async function restoreSession() {
+      const savedUser = localStorage.getItem('messenger_current_user');
+      const savedToken = localStorage.getItem('messenger_auth_token');
+
+      if (savedUser && savedToken) {
+        try {
+          const parsedUser: User = JSON.parse(savedUser);
+          if (isMounted) {
+            setUser(parsedUser);
+            setToken(savedToken);
+            api.setToken(savedToken);
+          }
+          await initCryptoForUser(parsedUser.username);
+          wsClient.connect(savedToken);
+        } catch (err) {
+          console.error('Session restoration failed:', err);
+          logout();
+        }
+      }
+      if (isMounted) {
+        setIsLoading(false);
+      }
+    }
+
+    restoreSession();
+    return () => {
+      isMounted = false;
+    };
+  }, [initCryptoForUser]);
+
+  const login = async (credentials: UserCredentials) => {
+    setIsLoading(true);
+    try {
+      await initCryptoForUser(credentials.username);
+      const res = await api.login(credentials);
+
+      setUser(res.user);
+      setToken(res.token);
+      localStorage.setItem('messenger_current_user', JSON.stringify(res.user));
+      wsClient.connect(res.token);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const register = async (credentials: UserCredentials) => {
+    setIsLoading(true);
+    try {
+      // Generate keys first so public key can be attached to registration
+      const generated = await CryptoService.generateUserKeys();
+      localStorage.setItem(`messenger_keys_${credentials.username}`, JSON.stringify(generated.data));
+      setKeysData(generated.data);
+
+      const res = await api.register({
+        ...credentials,
+        publicKey: generated.data.publicKeyPem,
+      });
+
+      setUser(res.user);
+      setToken(res.token);
+      localStorage.setItem('messenger_current_user', JSON.stringify(res.user));
+
+      // Init session AES key
+      const newAes = await CryptoService.generateAesKey();
+      const base64Aes = await CryptoService.exportAesKey(newAes);
+      sessionStorage.setItem(`messenger_session_aes_${credentials.username}`, base64Aes);
+      setSessionAesKey(newAes);
+      setSessionAesBase64(base64Aes);
+
+      wsClient.connect(res.token);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const logout = () => {
+    wsClient.disconnect();
+    api.setToken(null);
+    setUser(null);
+    setToken(null);
+    setKeysData(null);
+    setSessionAesKey(null);
+    setSessionAesBase64(null);
+    localStorage.removeItem('messenger_current_user');
+    localStorage.removeItem('messenger_auth_token');
+  };
+
+  const updateUserPublicKey = (publicKeyPem: string) => {
+    if (user) {
+      const updated = { ...user, publicKey: publicKeyPem };
+      setUser(updated);
+      localStorage.setItem('messenger_current_user', JSON.stringify(updated));
+    }
+  };
+
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        token,
+        keysData,
+        sessionAesKey,
+        sessionAesBase64,
+        isLoading,
+        login,
+        register,
+        logout,
+        updateUserPublicKey,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+};
+
+export const useAuth = () => {
+  const context = useContext(AuthContext);
+  if (!context) {
+    throw new Error('useAuth must be used within an AuthProvider');
+  }
+  return context;
+};
