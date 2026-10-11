@@ -25,8 +25,6 @@ export type WsEventType =
   | 'message'
   | 'message_ack'
   | 'read'
-  | 'typing'
-  | 'status'
   | 'error'
   | 'ping'
   | 'pong';
@@ -47,19 +45,6 @@ export interface WsMessagePayload {
   chatId: string;
   content: string;
   clientMsgId?: string;
-}
-
-export interface WsTypingPayload {
-  chatId: string;
-  userId: string;
-  username: string;
-  isTyping: boolean;
-}
-
-export interface WsStatusPayload {
-  userId: string;
-  isOnline: boolean;
-  lastSeen?: string;
 }
 
 export interface WsReadPayload {

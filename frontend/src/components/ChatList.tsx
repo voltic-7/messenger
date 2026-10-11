@@ -10,6 +10,7 @@ import {
   X,
   Edit3,
   MessageSquare,
+  Check,
 } from 'lucide-react';
 import { Modal } from './ui/Modal';
 import { Button } from './ui/Button';
@@ -35,7 +36,6 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
     isLoadingChats,
   } = useChat();
 
-  const [filterType, setFilterType] = useState<'all' | 'direct' | 'group'>('all');
   const [showFabMenu, setShowFabMenu] = useState(false);
   const [showNewChatModal, setShowNewChatModal] = useState(false);
   const [showNewGroupModal, setShowNewGroupModal] = useState(false);
@@ -93,12 +93,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
     }
   };
 
-  // Filter chats by tab
-  const displayedChats = filteredChats.filter((chat) => {
-    if (filterType === 'direct') return !chat.isGroup;
-    if (filterType === 'group') return chat.isGroup;
-    return true;
-  });
+  const displayedChats = filteredChats;
 
   return (
     <div className="flex flex-col h-full bg-[#17212b] relative select-none">
@@ -132,54 +127,6 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
             </button>
           )}
         </div>
-      </div>
-
-      {/* Telegram Folders / Tabs Bar */}
-      <div className="flex border-b border-[#101921] px-2 text-[13px] font-medium shrink-0">
-        <button
-          onClick={() => setFilterType('all')}
-          className={`flex-1 py-2.5 text-center relative transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
-            filterType === 'all'
-              ? 'text-[#3390ec]'
-              : 'text-[#708499] hover:text-[#f5f5f5]'
-          }`}
-        >
-          <span>Все чаты</span>
-          <span className="text-[11px] px-1.5 py-0.2 bg-[#242f3d] rounded-full text-[#708499]">
-            {filteredChats.length}
-          </span>
-          {filterType === 'all' && (
-            <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#3390ec] rounded-t-full" />
-          )}
-        </button>
-
-        <button
-          onClick={() => setFilterType('direct')}
-          className={`flex-1 py-2.5 text-center relative transition-colors cursor-pointer ${
-            filterType === 'direct'
-              ? 'text-[#3390ec]'
-              : 'text-[#708499] hover:text-[#f5f5f5]'
-          }`}
-        >
-          <span>Личные</span>
-          {filterType === 'direct' && (
-            <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#3390ec] rounded-t-full" />
-          )}
-        </button>
-
-        <button
-          onClick={() => setFilterType('group')}
-          className={`flex-1 py-2.5 text-center relative transition-colors cursor-pointer ${
-            filterType === 'group'
-              ? 'text-[#3390ec]'
-              : 'text-[#708499] hover:text-[#f5f5f5]'
-          }`}
-        >
-          <span>Группы</span>
-          {filterType === 'group' && (
-            <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#3390ec] rounded-t-full" />
-          )}
-        </button>
       </div>
 
       {/* Chat List Scrollable Area */}
@@ -292,9 +239,6 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
                         </div>
                         <div>
                           <p className="text-sm font-medium text-[#f5f5f5]">@{u.username}</p>
-                          <p className="text-[11px] text-[#708499]">
-                            {u.isOnline ? 'в сети' : u.lastSeen || 'был(а) недавно'}
-                          </p>
                         </div>
                       </div>
                     </button>
@@ -358,11 +302,15 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
                   return (
                     <label
                       key={uname}
-                      className="flex items-center justify-between p-2 rounded-xl hover:bg-[#202b36] cursor-pointer"
+                      className={`flex items-center justify-between p-2.5 rounded-xl cursor-pointer transition-all border ${
+                        isChecked
+                          ? 'bg-[#202b36] border-[#3390ec]/40'
+                          : 'hover:bg-[#202b36]/60 border-transparent'
+                      }`}
                     >
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-center gap-3">
                         <div
-                          className={`w-7 h-7 rounded-full bg-gradient-to-br ${colors.from} ${colors.to} flex items-center justify-center text-white text-[10px] font-semibold`}
+                          className={`w-8 h-8 rounded-full bg-gradient-to-br ${colors.from} ${colors.to} flex items-center justify-center text-white text-[11px] font-semibold shadow-xs`}
                         >
                           {getInitials(uname)}
                         </div>
@@ -378,8 +326,17 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
                             setSelectedGroupMembers([...selectedGroupMembers, uname]);
                           }
                         }}
-                        className="rounded border-[#101921] text-[#3390ec] focus:ring-[#3390ec] h-4 w-4"
+                        className="sr-only"
                       />
+                      <div
+                        className={`w-5 h-5 rounded-md flex items-center justify-center transition-all ${
+                          isChecked
+                            ? 'bg-[#3390ec] text-white shadow-sm ring-2 ring-[#3390ec]/30'
+                            : 'border border-[#455768] bg-[#17212b]'
+                        }`}
+                      >
+                        {isChecked && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                      </div>
                     </label>
                   );
                 })}

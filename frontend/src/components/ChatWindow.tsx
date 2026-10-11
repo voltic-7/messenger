@@ -8,7 +8,6 @@ import {
   ArrowLeft,
   Users,
   Search,
-  Phone,
   MoreVertical,
   Settings,
   X,
@@ -27,13 +26,12 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
     activeChat,
     messages,
     sendMessage,
-    sendTyping,
     isLoadingMessages,
-    typingUsers,
   } = useChat();
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const [showSecurityModal, setShowSecurityModal] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [showMenuDropdown, setShowMenuDropdown] = useState(false);
   const [messageSearch, setMessageSearch] = useState('');
   const [isSearchingInChat, setIsSearchingInChat] = useState(false);
@@ -45,7 +43,12 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
 
   useEffect(() => {
     scrollToBottom();
-  }, [messages, typingUsers]);
+  }, [messages]);
+
+  // Close dropdown menu when switching chats
+  useEffect(() => {
+    setShowMenuDropdown(false);
+  }, [activeChat?.id]);
 
   if (!activeChat) {
     return (
@@ -78,7 +81,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
   return (
     <div className="flex-1 flex flex-col h-full bg-[#0e1621] overflow-hidden select-none">
       {/* Telegram Chat Header */}
-      <div className="h-14 px-4 bg-[#17212b] border-b border-[#101921] flex items-center justify-between z-10 shrink-0">
+      <div className="h-14 px-4 bg-[#17212b] border-b border-[#101921] flex items-center justify-between z-20 shrink-0 relative">
         <div className="flex items-center gap-3 min-w-0">
           {/* Mobile Back Button */}
           {onBack && (
@@ -91,53 +94,43 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
             </button>
           )}
 
-          {/* Telegram Round Avatar */}
+          {/* Chat Info (Clickable to open chat settings) */}
           <div
-            onClick={() => setShowSecurityModal(true)}
-            className="relative shrink-0 cursor-pointer"
+            onClick={() => setShowSettingsModal(true)}
+            className="flex items-center gap-3 min-w-0 cursor-pointer group"
+            title="Настройки чата"
           >
-            <div
-              className={`w-10 h-10 rounded-full bg-gradient-to-br ${avatarColors.from} ${avatarColors.to} flex items-center justify-center text-white font-semibold text-sm shadow-sm`}
-            >
-              {activeChat.isGroup ? <Users className="w-5 h-5" /> : getInitials(displayName)}
+            {/* Round Avatar */}
+            <div className="relative shrink-0">
+              <div
+                className={`w-10 h-10 rounded-full bg-gradient-to-br ${avatarColors.from} ${avatarColors.to} flex items-center justify-center text-white font-semibold text-sm shadow-sm group-hover:opacity-90 transition-opacity`}
+              >
+                {activeChat.isGroup ? <Users className="w-5 h-5" /> : getInitials(displayName)}
+              </div>
             </div>
-            {!activeChat.isGroup && otherMember?.isOnline && (
-              <span className="absolute bottom-0 right-0 w-3 h-3 bg-[#4fae6a] rounded-full border-2 border-[#17212b]" />
-            )}
-          </div>
 
-          {/* Chat Info */}
-          <div
-            onClick={() => setShowSecurityModal(true)}
-            className="min-w-0 cursor-pointer"
-          >
-            <h3 className="text-[15px] font-medium text-[#f5f5f5] truncate leading-tight flex items-center gap-1.5">
-              <span>{displayName}</span>
-            </h3>
-            <p className="text-[12px] truncate leading-tight">
-              {activeChat.isGroup ? (
-                <span className="text-[#708499]">{activeChat.members.length} участников</span>
-              ) : otherMember?.isOnline ? (
-                <span className="text-[#3390ec]">в сети</span>
-              ) : (
-                <span className="text-[#708499]">{otherMember?.lastSeen || 'был(а) недавно'}</span>
-              )}
-            </p>
+            {/* Chat Title & Subtitle */}
+            <div className="min-w-0">
+              <h3 className="text-[15px] font-medium text-[#f5f5f5] group-hover:text-white truncate leading-tight flex items-center gap-1.5">
+                <span>{displayName}</span>
+              </h3>
+              <p className="text-[12px] truncate leading-tight">
+                {activeChat.isGroup ? (
+                  <span className="text-[#708499]">{activeChat.members.length} участников</span>
+                ) : (
+                  <span className="text-[#708499]">@{otherMember?.username || 'user'}</span>
+                )}
+              </p>
+            </div>
           </div>
         </div>
 
         {/* Action Controls */}
         <div className="flex items-center gap-1 relative">
           <button
-            onClick={() => alert('Аудио-звонки через C++ сервер будут доступны после реализации')}
-            className="p-2 text-[#708499] hover:text-[#f5f5f5] rounded-full hover:bg-[#202b36] transition-colors cursor-pointer"
-            title="Позвонить"
-          >
-            <Phone className="w-4 h-4" />
-          </button>
-          <button
+            type="button"
             onClick={() => setIsSearchingInChat(!isSearchingInChat)}
-            className={`p-2 rounded-full transition-colors cursor-pointer ${
+            className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
               isSearchingInChat
                 ? 'text-[#3390ec] bg-[#202b36]'
                 : 'text-[#708499] hover:text-[#f5f5f5] hover:bg-[#202b36]'
@@ -147,37 +140,47 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
             <Search className="w-4 h-4" />
           </button>
           <button
-            onClick={() => setShowMenuDropdown(!showMenuDropdown)}
-            className="p-2 text-[#708499] hover:text-[#f5f5f5] rounded-full hover:bg-[#202b36] transition-colors cursor-pointer"
-            title="Дополнительно"
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowMenuDropdown(!showMenuDropdown);
+            }}
+            className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer relative z-50 ${
+              showMenuDropdown
+                ? 'text-[#3390ec] bg-[#202b36]'
+                : 'text-[#708499] hover:text-[#f5f5f5] hover:bg-[#202b36]'
+            }`}
+            title="Настройки чата"
           >
             <MoreVertical className="w-4 h-4" />
           </button>
 
-          {/* Telegram Dropdown Menu */}
+          {/* Settings Dropdown Menu */}
           {showMenuDropdown && (
-            <div className="absolute right-0 top-11 w-52 bg-[#242f3d] border border-[#101921] rounded-xl shadow-2xl py-1.5 z-40 animate-pop-in">
-              <button
-                onClick={() => {
-                  setShowSecurityModal(true);
+            <>
+              {/* Click-outside backdrop */}
+              <div
+                className="fixed inset-0 z-40"
+                onClick={(e) => {
+                  e.stopPropagation();
                   setShowMenuDropdown(false);
                 }}
-                className="w-full px-3.5 py-2 text-left text-sm text-[#f5f5f5] hover:bg-[#17212b] flex items-center gap-2.5 transition-colors cursor-pointer"
-              >
-                <Users className="w-4 h-4 text-[#3390ec]" />
-                <span>Информация о чате</span>
-              </button>
-              <button
-                onClick={() => {
-                  alert('Уведомления чата настроены');
-                  setShowMenuDropdown(false);
-                }}
-                className="w-full px-3.5 py-2 text-left text-sm text-[#f5f5f5] hover:bg-[#17212b] flex items-center gap-2.5 transition-colors cursor-pointer"
-              >
-                <Settings className="w-4 h-4 text-[#708499]" />
-                <span>Настройки чата</span>
-              </button>
-            </div>
+              />
+              <div className="absolute right-0 top-full mt-1.5 w-56 bg-[#242f3d] border border-[#101921] rounded-xl shadow-2xl p-1 z-50 animate-pop-in">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowSettingsModal(true);
+                    setShowMenuDropdown(false);
+                  }}
+                  className="w-full px-4 py-3 rounded-lg text-left text-sm font-medium text-[#f5f5f5] hover:bg-[#17212b] active:bg-[#121921] flex items-center gap-3 transition-colors cursor-pointer select-none"
+                >
+                  <Settings className="w-4 h-4 text-[#3390ec] shrink-0" />
+                  <span>Настройки чата</span>
+                </button>
+              </div>
+            </>
           )}
         </div>
       </div>
@@ -214,8 +217,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
       {/* Chat Messages Body with Telegram Wallpaper */}
       <div className="flex-1 overflow-y-auto telegram-wallpaper px-2 sm:px-4 py-3 flex flex-col">
         {/* Date Divider (Telegram Style) */}
-        <div className="flex justify-center my-2 select-none sticky top-1 z-10">
-          <span className="tg-date-badge text-[12px] font-medium px-3 py-1 rounded-full shadow-sm">
+        <div className="flex justify-center my-2 select-none sticky top-1 z-0 pointer-events-none">
+          <span className="tg-date-badge text-[12px] font-medium px-3 py-1 rounded-full shadow-sm pointer-events-none">
             {messages.length > 0
               ? formatDateDivider(messages[0].createdAt)
               : 'Сегодня'}
@@ -243,13 +246,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
             </div>
           )}
 
-          {/* Typing Indicator Bubble */}
-          {typingUsers.length > 0 && (
-            <div className="flex items-center gap-2 px-3 py-1 text-xs text-[#3390ec] animate-pulse">
-              <span>{typingUsers.join(', ')} печатает...</span>
-            </div>
-          )}
-
           <div ref={messagesEndRef} />
         </div>
       </div>
@@ -257,54 +253,42 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
       {/* Message Input Area */}
       <MessageInput
         onSendMessage={sendMessage}
-        onTyping={sendTyping}
         disabled={false}
       />
 
-      {/* Chat Info Modal */}
-      {showSecurityModal && (
+      {/* Chat Settings Modal */}
+      {showSettingsModal && (
         <Modal
-          isOpen={showSecurityModal}
-          onClose={() => setShowSecurityModal(false)}
-          title={displayName}
-          subtitle="Информация о чате"
+          isOpen={showSettingsModal}
+          onClose={() => setShowSettingsModal(false)}
+          title="Настройки чата"
+          subtitle={displayName}
           footer={
-            <Button variant="primary" onClick={() => setShowSecurityModal(false)}>
+            <Button variant="primary" onClick={() => setShowSettingsModal(false)}>
               Готово
             </Button>
           }
         >
           <div className="space-y-4 text-xs">
-            <div className="flex items-center gap-3.5 p-3.5 bg-[#242f3d] rounded-xl border border-[#101921]">
-              <div
-                className={`w-14 h-14 rounded-full bg-gradient-to-br ${avatarColors.from} ${avatarColors.to} flex items-center justify-center text-white text-base font-bold shadow-md`}
-              >
-                {activeChat.isGroup ? <Users className="w-6 h-6" /> : getInitials(displayName)}
-              </div>
-              <div>
-                <h4 className="text-base font-semibold text-white">{displayName}</h4>
-                <p className="text-[#708499] text-[12px] mt-0.5">
-                  {activeChat.isGroup
-                    ? `Групповой чат • ${activeChat.members.length} участников`
-                    : otherMember?.isOnline ? 'в сети' : otherMember?.lastSeen || 'был(а) недавно'}
-                </p>
-              </div>
-            </div>
-
-            <div className="p-3.5 bg-[#242f3d] rounded-xl border border-[#101921] space-y-2.5">
-              <div>
-                <label className="text-[11px] font-medium text-[#708499] block mb-0.5">
-                  Тип диалога
-                </label>
-                <p className="text-sm font-medium text-[#f5f5f5]">
-                  {activeChat.isGroup ? 'Группа' : 'Личные сообщения'}
-                </p>
-              </div>
-              <div>
-                <label className="text-[11px] font-medium text-[#708499] block mb-0.5">
-                  Уведомления
-                </label>
-                <p className="text-xs text-[#3390ec] font-medium">Включены</p>
+            <div className="p-3.5 bg-[#242f3d] rounded-xl border border-[#101921] space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-medium text-[#f5f5f5]">Уведомления</p>
+                  <p className="text-[11px] text-[#708499]">Звук и всплывающие оповещения</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setNotificationsEnabled(!notificationsEnabled)}
+                  className={`w-11 h-6 flex items-center rounded-full p-1 cursor-pointer transition-colors ${
+                    notificationsEnabled ? 'bg-[#3390ec]' : 'bg-[#17212b]'
+                  }`}
+                >
+                  <div
+                    className={`bg-white w-4 h-4 rounded-full shadow-md transform transition-transform ${
+                      notificationsEnabled ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
               </div>
             </div>
           </div>

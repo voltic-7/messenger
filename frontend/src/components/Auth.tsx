@@ -18,7 +18,7 @@ export const Auth: React.FC = () => {
               <Send className="w-10 h-10 ml-1.5 -rotate-12" />
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-white">
-              Telegram
+              messenger
             </h1>
             <p className="text-sm text-[#708499] mt-1">
               Войдите, чтобы начать общение

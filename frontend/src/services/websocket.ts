@@ -158,43 +158,26 @@ class WebSocketClient {
 
       // If chatting with alex_sec or security_bot, trigger intelligent bot response
       setTimeout(() => {
-        this.emit('typing', {
+        const botResponses = [
+          'Сообщение успешно доставлено.',
+          'Принято! Ответ получен.',
+          'Сообщение прочитано и обработано.',
+        ];
+        const text = botResponses[Math.floor(Math.random() * botResponses.length)];
+
+        const simulatedMsg: Message = {
+          id: 'mock-bot-' + Date.now(),
           chatId: msgPayload.chatId,
-          userId: 'u-1',
-          username: 'alex_sec',
-          isTyping: true,
-        });
+          senderId: 'u-1',
+          senderUsername: 'alex_sec',
+          content: text,
+          createdAt: new Date().toISOString(),
+          isRead: false,
+          status: 'sent',
+          isOutgoing: false,
+        };
 
-        setTimeout(() => {
-          this.emit('typing', {
-            chatId: msgPayload.chatId,
-            userId: 'u-1',
-            username: 'alex_sec',
-            isTyping: false,
-          });
-
-          const botResponses = [
-            'Сообщение успешно расшифровано. Сессионный ключ валиден.',
-            'Принято! Хеш-сумма пакета совпадает.',
-            'Сервер Crow C++ обработал транзакцию за 0.8ms.',
-            'Сквозное шифрование обеспечивает нулевую видимость для третьих лиц 🛡️',
-          ];
-          const text = botResponses[Math.floor(Math.random() * botResponses.length)];
-
-          const simulatedMsg: Message = {
-            id: 'mock-bot-' + Date.now(),
-            chatId: msgPayload.chatId,
-            senderId: 'u-1',
-            senderUsername: 'alex_sec',
-            content: text,
-            createdAt: new Date().toISOString(),
-            isRead: false,
-            status: 'sent',
-            isOutgoing: false,
-          };
-
-          this.emit('message', simulatedMsg);
-        }, 1400);
+        this.emit('message', simulatedMsg);
       }, 1000);
     }
   }

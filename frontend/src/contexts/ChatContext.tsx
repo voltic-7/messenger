@@ -6,7 +6,7 @@ import React, {
   useCallback,
   useMemo,
 } from 'react';
-import { Chat, Message, User, CreateChatPayload, WsTypingPayload, WsStatusPayload } from '../types';
+import { Chat, Message, User, CreateChatPayload } from '../types';
 import { api } from '../services/api';
 import { wsClient } from '../services/websocket';
 import { useAuth } from './AuthContext';
@@ -21,10 +21,8 @@ interface ChatContextType {
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   filteredChats: Chat[];
-  typingUsers: string[];
   selectChat: (chatId: string | null) => void;
   sendMessage: (content: string) => Promise<void>;
-  sendTyping: (isTyping: boolean) => void;
   createDirectChat: (user: User) => Promise<Chat>;
   createGroupChat: (name: string, memberIds: string[]) => Promise<Chat>;
   refreshChats: () => Promise<void>;
@@ -60,7 +58,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoadingChats, setIsLoadingChats] = useState<boolean>(true);
   const [isLoadingMessages, setIsLoadingMessages] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [typingMap, setTypingMap] = useState<Record<string, Record<string, boolean>>>({});
 
   // Load chats on authentication
   const refreshChats = useCallback(async () => {
@@ -173,38 +170,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     });
 
-    // Typing notification
-    const unsubTyping = wsClient.on<WsTypingPayload>('typing', (payload) => {
-      if (payload.userId === user.id) return;
-      setTypingMap((prev) => {
-        const chatTyping = { ...(prev[payload.chatId] || {}) };
-        if (payload.isTyping) {
-          chatTyping[payload.username] = true;
-        } else {
-          delete chatTyping[payload.username];
-        }
-        return { ...prev, [payload.chatId]: chatTyping };
-      });
-    });
-
-    // Online/Offline status changes
-    const unsubStatus = wsClient.on<WsStatusPayload>('status', (payload) => {
-      setChats((prev) =>
-        prev.map((c) => ({
-          ...c,
-          members: c.members.map((m) =>
-            m.id === payload.userId
-              ? { ...m, isOnline: payload.isOnline, lastSeen: payload.lastSeen }
-              : m
-          ),
-        }))
-      );
-    });
-
     return () => {
       unsubMsg();
-      unsubTyping();
-      unsubStatus();
     };
   }, [user, activeChatId]);
 
@@ -262,20 +229,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch (err) {
         console.error('Failed to persist message via API:', err);
       }
-    },
-    [activeChatId, user]
-  );
-
-  // Send typing indicator
-  const sendTyping = useCallback(
-    (isTyping: boolean) => {
-      if (!activeChatId || !user) return;
-      wsClient.send('typing', {
-        chatId: activeChatId,
-        userId: user.id,
-        username: user.username,
-        isTyping,
-      });
     },
     [activeChatId, user]
   );
@@ -354,12 +307,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return activeChatId ? messagesMap[activeChatId] || [] : [];
   }, [activeChatId, messagesMap]);
 
-  const currentTypingUsers = useMemo(() => {
-    if (!activeChatId) return [];
-    const chatTyping = typingMap[activeChatId] || {};
-    return Object.keys(chatTyping);
-  }, [activeChatId, typingMap]);
-
   return (
     <ChatContext.Provider
       value={{
@@ -372,10 +319,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         searchQuery,
         setSearchQuery,
         filteredChats,
-        typingUsers: currentTypingUsers,
         selectChat,
         sendMessage,
-        sendTyping,
         createDirectChat,
         createGroupChat,
         refreshChats,

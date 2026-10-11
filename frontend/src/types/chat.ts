@@ -16,7 +16,6 @@ export interface Chat {
   members: User[];
   lastMessage?: Message;
   unreadCount?: number;
-  typingUsers?: string[];
 }
 
 export interface CreateChatPayload {

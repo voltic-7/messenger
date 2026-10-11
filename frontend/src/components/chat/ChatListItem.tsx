@@ -18,10 +18,8 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
 }) => {
   const otherMember = chat.members.find((m) => m.id !== currentUserId) || chat.members[0];
   const displayName = chat.isGroup ? chat.name || 'Групповой чат' : otherMember?.username || 'Чат';
-  const isOnline = !chat.isGroup && otherMember?.isOnline;
   const avatarColors = getAvatarColors(displayName);
 
-  const isTyping = chat.typingUsers && chat.typingUsers.length > 0;
   const lastMessage = chat.lastMessage;
   const isLastMsgOutgoing = lastMessage?.senderId === currentUserId;
   const lastMessageTime = lastMessage?.createdAt ? formatMessageTime(lastMessage.createdAt) : '';
@@ -42,13 +40,6 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
         >
           {chat.isGroup ? <Users className="w-5 h-5 text-white/90" /> : getInitials(displayName)}
         </div>
-        {/* Telegram Green Online Dot */}
-        {isOnline && (
-          <span
-            className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-[#4fae6a] rounded-full border-2 border-[#17212b]"
-            title="В сети"
-          />
-        )}
       </div>
 
       {/* Info Container */}
@@ -71,19 +62,10 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
           </span>
         </div>
 
-        {/* Bottom row: Message Snippet / Typing + Status / Badge */}
+        {/* Bottom row: Message Snippet / Badge */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1 text-[13px] truncate">
-            {isTyping ? (
-              <span className="text-[#3390ec] font-normal flex items-center gap-1">
-                <span>печатает</span>
-                <span className="inline-flex gap-0.5">
-                  <span className="w-1 h-1 bg-[#3390ec] rounded-full animate-bounce" />
-                  <span className="w-1 h-1 bg-[#3390ec] rounded-full animate-bounce [animation-delay:0.2s]" />
-                  <span className="w-1 h-1 bg-[#3390ec] rounded-full animate-bounce [animation-delay:0.4s]" />
-                </span>
-              </span>
-            ) : lastMessage ? (
+            {lastMessage ? (
               <div className="flex items-center gap-1 truncate text-[#708499]">
                 {/* Outgoing checkmarks in last message preview */}
                 {isLastMsgOutgoing && (

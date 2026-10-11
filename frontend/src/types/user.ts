@@ -3,8 +3,6 @@ export interface User {
   username: string;
   publicKey?: string;
   createdAt?: string;
-  lastSeen?: string;
-  isOnline?: boolean;
 }
 
 export interface UserCredentials {

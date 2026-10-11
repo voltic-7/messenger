@@ -17,7 +17,7 @@ const MessengerContent: React.FC = () => {
           </svg>
         </div>
         <p className="text-base font-medium tracking-wide text-[#f5f5f5]">
-          Telegram
+          messenger
         </p>
         <p className="text-xs text-[#708499] mt-1">Загрузка...</p>
       </div>

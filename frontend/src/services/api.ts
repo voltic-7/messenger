@@ -98,8 +98,6 @@ class ApiClient {
         id: crypto.randomUUID ? crypto.randomUUID() : 'user-' + Date.now(),
         username: body.username,
         createdAt: new Date().toISOString(),
-        lastSeen: new Date().toISOString(),
-        isOnline: true,
       };
       const token = 'jwt-token-' + btoa(user.username);
       this.setToken(token);
@@ -116,8 +114,6 @@ class ApiClient {
             id: 'mock-user-id-' + body.username,
             username: body.username,
             createdAt: new Date().toISOString(),
-            lastSeen: new Date().toISOString(),
-            isOnline: true,
           };
       const token = 'jwt-token-' + btoa(user.username);
       this.setToken(token);
@@ -204,17 +200,16 @@ class ApiClient {
       id: 'default-user-id',
       username: 'user_' + Math.floor(Math.random() * 1000),
       createdAt: new Date().toISOString(),
-      isOnline: true,
     };
   }
 
   private getMockUsers(): User[] {
     const defaultUsers: User[] = [
-      { id: 'u-1', username: 'alex_sec', isOnline: true, lastSeen: 'Только что' },
-      { id: 'u-2', username: 'elena_crypto', isOnline: true, lastSeen: 'Только что' },
-      { id: 'u-3', username: 'security_bot', isOnline: true, lastSeen: 'Online' },
-      { id: 'u-4', username: 'dmitry_dev', isOnline: false, lastSeen: '15 минут назад' },
-      { id: 'u-5', username: 'anna_qa', isOnline: false, lastSeen: 'Вчера 18:30' },
+      { id: 'u-1', username: 'alex_sec' },
+      { id: 'u-2', username: 'elena_crypto' },
+      { id: 'u-3', username: 'security_bot' },
+      { id: 'u-4', username: 'dmitry_dev' },
+      { id: 'u-5', username: 'anna_qa' },
     ];
     return defaultUsers;
   }
@@ -232,7 +227,7 @@ class ApiClient {
         createdAt: new Date(Date.now() - 3600000 * 24).toISOString(),
         members: [
           currentUser,
-          { id: 'u-1', username: 'alex_sec', isOnline: true },
+          { id: 'u-1', username: 'alex_sec' },
         ],
         lastMessage: {
           id: 'm-1',
@@ -252,9 +247,9 @@ class ApiClient {
         createdAt: new Date(Date.now() - 3600000 * 48).toISOString(),
         members: [
           currentUser,
-          { id: 'u-1', username: 'alex_sec', isOnline: true },
-          { id: 'u-2', username: 'elena_crypto', isOnline: true },
-          { id: 'u-4', username: 'dmitry_dev', isOnline: false },
+          { id: 'u-1', username: 'alex_sec' },
+          { id: 'u-2', username: 'elena_crypto' },
+          { id: 'u-4', username: 'dmitry_dev' },
         ],
         lastMessage: {
           id: 'm-2',
