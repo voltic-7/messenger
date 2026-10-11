@@ -98,3 +98,4 @@ pnpm-debug.log*
 
 # Vcpkg Root Folder
 vcpkg/
+backend/vcpkg_installed
