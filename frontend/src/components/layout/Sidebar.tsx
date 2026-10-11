@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
+import { useChat } from '../../contexts/ChatContext';
 import { ChatList } from '../ChatList';
 import { getInitials, getAvatarColors } from '../../utils/formatters';
 import {
   Key,
   LogOut,
   X,
+  Bookmark,
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
@@ -16,6 +18,7 @@ interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({ onChatSelected }) => {
   const { user, logout } = useAuth();
+  const { openSavedMessages } = useChat();
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
 
@@ -68,6 +71,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ onChatSelected }) => {
 
             {/* Navigation Menu Items */}
             <div className="flex-1 py-2 overflow-y-auto space-y-0.5 text-sm">
+              <button
+                onClick={() => {
+                  setIsDrawerOpen(false);
+                  openSavedMessages();
+                  onChatSelected?.();
+                }}
+                className="w-full px-4 py-3 text-left text-[#f5f5f5] hover:bg-[#202b36] flex items-center gap-3.5 transition-colors cursor-pointer"
+              >
+                <Bookmark className="w-5 h-5 text-[#3390ec]" />
+                <span>Избранное</span>
+              </button>
+
               <button
                 onClick={() => {
                   setIsDrawerOpen(false);

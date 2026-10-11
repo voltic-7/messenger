@@ -221,6 +221,26 @@ class ApiClient {
     const currentUser = this.getCurrentMockUser();
     const defaults: Chat[] = [
       {
+        id: 'saved-messages',
+        isGroup: false,
+        name: 'Избранное',
+        isSavedMessages: true,
+        createdAt: new Date().toISOString(),
+        members: [currentUser],
+        lastMessage: {
+          id: 'm-saved-1',
+          chatId: 'saved-messages',
+          senderId: currentUser.id,
+          senderUsername: currentUser.username,
+          content: 'Сохранённые сообщения, важные ссылки и заметки 📌',
+          createdAt: new Date(Date.now() - 1000 * 60 * 2).toISOString(),
+          isRead: true,
+          status: 'read',
+          isOutgoing: true,
+        },
+        unreadCount: 0,
+      },
+      {
         id: 'chat-demo-1',
         isGroup: false,
         name: 'alex_sec',
@@ -276,7 +296,21 @@ class ApiClient {
     const currentUser = this.getCurrentMockUser();
     let initialMsgs: Message[] = [];
 
-    if (chatId === 'chat-demo-1') {
+    if (chatId === 'saved-messages') {
+      initialMsgs = [
+        {
+          id: 'm-saved-101',
+          chatId,
+          senderId: currentUser.id,
+          senderUsername: currentUser.username,
+          content: 'Это ваш личный чат «Избранное». Сюда можно сохранять ссылки, заметки, напоминания и черновики сообщений 📝',
+          createdAt: new Date(Date.now() - 1000 * 60 * 10).toISOString(),
+          isRead: true,
+          status: 'read',
+          isOutgoing: true,
+        },
+      ];
+    } else if (chatId === 'chat-demo-1') {
       initialMsgs = [
         {
           id: 'm-101',

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Chat } from '../../types';
 import { getInitials, getAvatarColors, formatMessageTime, truncate } from '../../utils/formatters';
-import { Users, Check, CheckCheck } from 'lucide-react';
+import { Users, Check, CheckCheck, Bookmark } from 'lucide-react';
 
 interface ChatListItemProps {
   chat: Chat;
@@ -16,8 +16,13 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
   onClick,
   currentUserId,
 }) => {
+  const isSavedMessages = chat.isSavedMessages || chat.id === 'saved-messages';
   const otherMember = chat.members.find((m) => m.id !== currentUserId) || chat.members[0];
-  const displayName = chat.isGroup ? chat.name || 'Групповой чат' : otherMember?.username || 'Чат';
+  const displayName = isSavedMessages
+    ? 'Избранное'
+    : chat.isGroup
+    ? chat.name || 'Групповой чат'
+    : otherMember?.username || 'Чат';
   const avatarColors = getAvatarColors(displayName);
 
   const lastMessage = chat.lastMessage;
@@ -35,11 +40,17 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
     >
       {/* 100% Circular Telegram Avatar */}
       <div className="relative shrink-0">
-        <div
-          className={`w-12 h-12 rounded-full bg-gradient-to-br ${avatarColors.from} ${avatarColors.to} flex items-center justify-center text-white font-semibold text-[15px] shadow-sm`}
-        >
-          {chat.isGroup ? <Users className="w-5 h-5 text-white/90" /> : getInitials(displayName)}
-        </div>
+        {isSavedMessages ? (
+          <div className="w-12 h-12 rounded-full bg-gradient-to-br from-[#3390ec] to-[#2470be] flex items-center justify-center text-white shadow-md">
+            <Bookmark className="w-6 h-6 fill-white/25 stroke-[2.2]" />
+          </div>
+        ) : (
+          <div
+            className={`w-12 h-12 rounded-full bg-gradient-to-br ${avatarColors.from} ${avatarColors.to} flex items-center justify-center text-white font-semibold text-[15px] shadow-sm`}
+          >
+            {chat.isGroup ? <Users className="w-5 h-5 text-white/90" /> : getInitials(displayName)}
+          </div>
+        )}
       </div>
 
       {/* Info Container */}

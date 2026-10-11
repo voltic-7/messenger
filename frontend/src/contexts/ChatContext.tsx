@@ -22,6 +22,7 @@ interface ChatContextType {
   setSearchQuery: (query: string) => void;
   filteredChats: Chat[];
   selectChat: (chatId: string | null) => void;
+  openSavedMessages: () => void;
   sendMessage: (content: string) => Promise<void>;
   createDirectChat: (user: User) => Promise<Chat>;
   createGroupChat: (name: string, memberIds: string[]) => Promise<Chat>;
@@ -59,19 +60,47 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoadingMessages, setIsLoadingMessages] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
 
+  const ensureSavedMessagesChat = useCallback((currentUser: User, chatList: Chat[]): Chat[] => {
+    if (chatList.some((c) => c.id === 'saved-messages' || c.isSavedMessages)) {
+      return chatList;
+    }
+    const savedChat: Chat = {
+      id: 'saved-messages',
+      isGroup: false,
+      name: 'Избранное',
+      isSavedMessages: true,
+      createdAt: new Date().toISOString(),
+      members: [currentUser],
+      unreadCount: 0,
+      lastMessage: {
+        id: 'm-saved-init',
+        chatId: 'saved-messages',
+        senderId: currentUser.id,
+        senderUsername: currentUser.username,
+        content: 'Сохранённые сообщения, важные ссылки и заметки 📌',
+        createdAt: new Date().toISOString(),
+        isRead: true,
+        status: 'read',
+        isOutgoing: true,
+      },
+    };
+    return [savedChat, ...chatList];
+  }, []);
+
   // Load chats on authentication
   const refreshChats = useCallback(async () => {
     if (!user) return;
     setIsLoadingChats(true);
     try {
       const fetchedChats = await api.getChats();
-      setChats(fetchedChats);
+      setChats(ensureSavedMessagesChat(user, fetchedChats));
     } catch (err) {
       console.error('Failed to load chats:', err);
+      setChats(ensureSavedMessagesChat(user, []));
     } finally {
       setIsLoadingChats(false);
     }
-  }, [user]);
+  }, [user, ensureSavedMessagesChat]);
 
   useEffect(() => {
     if (user) {
@@ -284,6 +313,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setActiveChatId(chatId);
   }, []);
 
+  const openSavedMessages = useCallback(() => {
+    setActiveChatId('saved-messages');
+  }, []);
+
   // Filter chats by search query
   const filteredChats = useMemo(() => {
     if (!searchQuery.trim()) return chats;
@@ -320,6 +353,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setSearchQuery,
         filteredChats,
         selectChat,
+        openSavedMessages,
         sendMessage,
         createDirectChat,
         createGroupChat,

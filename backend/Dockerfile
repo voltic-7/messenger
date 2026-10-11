@@ -1,18 +1,52 @@
+# ==========================================
+# 1. Builder Stage: сборка бинарника C++
+# ==========================================
+FROM ubuntu:26.04 AS builder
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    cmake \
+    ninja-build \
+    pkg-config \
+    git \
+    ca-certificates \
+    libssl-dev \
+    libpqxx-dev \
+    libfmt-dev \
+    nlohmann-json3-dev \
+    libasio-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Копируем исходные файлы
+COPY CMakeLists.txt ./
+COPY src/ ./src/
+
+# Конфигурируем и собираем проект в Release режиме с помощью Ninja
+RUN cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    && cmake --build build --target backend_server
+
+# ==========================================
+# 2. Runtime Stage: легковесный образ запуска
+# ==========================================
 FROM ubuntu:26.04
 
-# Runtime-библиотеки, совпадающие по версии с Ubuntu в WSL
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libssl3 \
     libpq5 \
     libpqxx-dev \
     libfmt-dev \
     curl \
+    ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-# Копируем скомпилированный бинарник
-COPY cmake-build-debug/backend_server /app/backend_server
+# Копируем скомпилированный бинарник из builder stage
+COPY --from=builder /app/build/backend_server /app/backend_server
 
 EXPOSE 8080
 
