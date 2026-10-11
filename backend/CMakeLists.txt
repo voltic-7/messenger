@@ -1,47 +1,34 @@
-cmake_minimum_required(VERSION 3.16)
-set(VCPKG_MANIFEST_INSTALL OFF)
+cmake_minimum_required(VERSION 3.20)
 project(messenger_backend CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_executable(backend_server src/main.cpp)
+find_package(OpenSSL REQUIRED)
+find_package(fmt REQUIRED)
+find_package(nlohmann_json REQUIRED)
 
-# Автоматический выбор триплета для MinGW (если компилятор MinGW в CLion)
-if(WIN32 AND MINGW AND NOT DEFINED VCPKG_TARGET_TRIPLET)
-    set(VCPKG_TARGET_TRIPLET "x64-mingw-dynamic" CACHE STRING "")
-endif()
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(PQXX REQUIRED IMPORTED_TARGET libpqxx)
 
-find_package(Threads REQUIRED)
-# Поиск библиотек из vcpkg
-find_package(Crow CONFIG QUIET)
-find_package(nlohmann_json CONFIG QUIET)
-find_package(fmt CONFIG QUIET)
-find_package(OpenSSL QUIET)
-find_package(libpqxx CONFIG QUIET)
+include(FetchContent)
+FetchContent_Declare(
+    Crow
+    GIT_REPOSITORY https://github.com/CrowCpp/Crow.git
+    GIT_TAG master
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(Crow)
 
-if(TARGET Crow::Crow)
-    target_link_libraries(backend_server PRIVATE Crow::Crow)
-endif()
+file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "src/*.cpp")
 
-target_link_libraries(backend_server PRIVATE Threads::Threads)
-
-if(WIN32)
-    target_link_libraries(backend_server PRIVATE ws2_32 mswsock)
-endif()
-
-if(TARGET nlohmann_json::nlohmann_json)
-    target_link_libraries(backend_server PRIVATE nlohmann_json::nlohmann_json)
-endif()
-
-if(TARGET fmt::fmt)
-    target_link_libraries(backend_server PRIVATE fmt::fmt)
-endif()
-
-if(TARGET OpenSSL::SSL)
-    target_link_libraries(backend_server PRIVATE OpenSSL::SSL OpenSSL::Crypto)
-endif()
-
-if(TARGET libpqxx::pqxx)
-    target_link_libraries(backend_server PRIVATE libpqxx::pqxx)
-endif()
+add_executable(backend_server ${SOURCES})
+target_include_directories(backend_server PRIVATE src)
+target_link_libraries(backend_server PRIVATE
+    Crow::Crow
+    fmt::fmt
+    nlohmann_json::nlohmann_json
+    OpenSSL::SSL
+    OpenSSL::Crypto
+    PkgConfig::PQXX
+)
