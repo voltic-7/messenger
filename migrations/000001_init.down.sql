@@ -1,3 +1,4 @@
+-- Откат миграции 000001_init
 DROP TABLE IF EXISTS messages CASCADE;
 DROP TABLE IF EXISTS chat_members CASCADE;
 DROP TABLE IF EXISTS chats CASCADE;
