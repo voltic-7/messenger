@@ -1,0 +1,561 @@
+openapi: 3.0.3
+info:
+  title: Encrypted Messenger API
+  description: |
+    REST API для клиент-серверного мессенджера с поддержкой сквозного / гибридного шифрования (E2EE)
+    и обмена сообщениями в реальном времени.
+  version: 1.0.0
+  contact:
+    name: Messenger Dev Team
+
+servers:
+  - url: http://localhost:8080/api
+    description: Прямой адрес C++ бэкенда
+  - url: http://localhost/api
+    description: Через Nginx реверс-прокси
+
+paths:
+  /health:
+    get:
+      summary: Проверка состояния сервиса (Healthcheck)
+      tags:
+        - System
+      responses:
+        '200':
+          description: Сервис работает нормально
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /ws:
+    get:
+      summary: WebSocket подключение для обмена сообщениями в реальном времени
+      description: |
+        Установление постоянного двустороннего WebSocket соединения (HTTP 101 Upgrade).
+        
+        **Формат сообщений:** JSON-пакеты структуры `WsEventPacket`.
+        
+        **События от клиента к серверу:**
+        * `auth` (`WsAuthPayload`) — аутентификация сокета токеном (если не был передан в query параметре);
+        * `message` (`WsSendMessagePayload`) — отправка нового сообщения в чат;
+        * `read` (`WsReadPayload`) — отметка сообщения прочитанным;
+        * `ping` — поддержание соединения (heartbeat каждые 25 сек).
+        
+        **События от сервера к клиенту:**
+        * `message` (`Message`) — доставка входящего сообщения;
+        * `message_ack` (`WsMessageAckPayload`) — подтверждение успешного сохранения сообщения в БД;
+        * `read` (`WsReadPayload`) — оповещение о прочтении сообщения собеседником;
+        * `pong` — ответ на ping;
+        * `error` (`WsErrorPayload`) — ошибка обработки запроса.
+      tags:
+        - WebSocket
+      parameters:
+        - in: query
+          name: token
+          schema:
+            type: string
+          required: false
+          description: Bearer / JWT токен авторизации для автоматической аутентификации при подключении
+      responses:
+        '101':
+          description: Успешное переключение протокола на WebSocket (Switching Protocols)
+          headers:
+            Upgrade:
+              schema:
+                type: string
+                example: websocket
+            Connection:
+              schema:
+                type: string
+                example: Upgrade
+        '401':
+          description: Ошибка аутентификации (недействительный или истекший токен)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /crypto/server-key:
+    get:
+      summary: Получение публичного RSA ключа сервера
+      description: Используется клиентом для асимметричного рукопожатия и безопасной передачи AES-ключа
+      tags:
+        - Crypto
+      responses:
+        '200':
+          description: Публичный ключ сервера в формате PEM
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerKeyResponse'
+
+  /auth/register:
+    post:
+      summary: Регистрация нового пользователя
+      tags:
+        - Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Пользователь успешно зарегистрирован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Некорректные данные или пользователь уже существует
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/login:
+    post:
+      summary: Авторизация пользователя
+      tags:
+        - Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Успешная авторизация
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Неверное имя пользователя или пароль
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+
+  /users:
+    get:
+      summary: Поиск и получение списка пользователей
+      tags:
+        - Users
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: query
+          schema:
+            type: string
+          required: false
+          description: Поисковый запрос по username
+      responses:
+        '200':
+          description: Список найденных пользователей
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/User'
+        '401':
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /chats:
+    get:
+      summary: Получение списка чатов текущего пользователя
+      tags:
+        - Chats
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Список активных диалогов и групповых чатов
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Chat'
+        '401':
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    post:
+      summary: Создание нового чата (личного или группового)
+      tags:
+        - Chats
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateChatRequest'
+      responses:
+        '201':
+          description: Чат успешно создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Chat'
+        '400':
+          description: Некорректные параметры создания чата
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Введите Bearer токен авторизации
+
+  schemas:
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: healthy
+      required:
+        - status
+
+    ServerKeyResponse:
+      type: object
+      properties:
+        publicKey:
+          type: string
+          description: Публичный ключ сервера в PEM формате
+          example: "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A...\n-----END PUBLIC KEY-----"
+        keyId:
+          type: string
+          example: server-rsa-key-01
+      required:
+        - publicKey
+        - keyId
+
+    RegisterRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 50
+          example: alex_sec
+        password:
+          type: string
+          minLength: 6
+          example: myStrongPassword123
+        publicKey:
+          type: string
+          nullable: true
+          description: Публичный RSA ключ клиента для сквозного шифрования (PEM)
+      required:
+        - username
+        - password
+
+    LoginRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          example: alex_sec
+        password:
+          type: string
+          example: myStrongPassword123
+      required:
+        - username
+        - password
+
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+        username:
+          type: string
+          example: alex_sec
+        publicKey:
+          type: string
+          nullable: true
+          description: Открытый ключ пользователя для E2EE шифрования
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-10-12T19:00:00Z"
+      required:
+        - id
+        - username
+
+    AuthResponse:
+      type: object
+      properties:
+        token:
+          type: string
+          description: Токен доступа (Bearer JWT / Session token)
+          example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+        user:
+          $ref: '#/components/schemas/User'
+        serverPublicKey:
+          type: string
+          nullable: true
+          description: Публичный ключ сервера для быстрого рукопожатия
+      required:
+        - token
+        - user
+
+    Chat:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: a3b2c1d0-0000-1111-2222-333344445555
+        isGroup:
+          type: boolean
+          example: false
+        name:
+          type: string
+          nullable: true
+          example: alex_sec
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-10-12T19:00:00Z"
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
+        lastMessage:
+          $ref: '#/components/schemas/Message'
+        unreadCount:
+          type: integer
+          default: 0
+          example: 0
+      required:
+        - id
+        - isGroup
+        - createdAt
+        - members
+
+    CreateChatRequest:
+      type: object
+      properties:
+        isGroup:
+          type: boolean
+          default: false
+        name:
+          type: string
+          nullable: true
+          description: Название группы (обязательно для групповых чатов)
+          example: Команда разработки
+        memberIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Список идентификаторов участников чата
+          example:
+            - 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+      required:
+        - isGroup
+        - memberIds
+
+    Message:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: f1e2d3c4-b5a6-7890-1234-56789abcdef0
+        chatId:
+          type: string
+          format: uuid
+          example: a3b2c1d0-0000-1111-2222-333344445555
+        senderId:
+          type: string
+          format: uuid
+          nullable: true
+          example: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+        senderUsername:
+          type: string
+          nullable: true
+          example: alex_sec
+        content:
+          type: string
+          description: Открытый текст или зашифрованный payload (JSON string c AES-GCM)
+          example: "Привет! Как продвигается проект?"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-10-12T19:05:00Z"
+        isRead:
+          type: boolean
+          default: false
+          example: false
+      required:
+        - id
+        - chatId
+        - content
+        - createdAt
+        - isRead
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          example: User already exists
+        message:
+          type: string
+          example: Пользователь с таким именем уже зарегистрирован
+        statusCode:
+          type: integer
+          example: 400
+      required:
+        - error
+
+    WsEventType:
+      type: string
+      enum:
+        - auth
+        - handshake
+        - message
+        - message_ack
+        - read
+        - ping
+        - pong
+        - error
+      description: Тип события / пакета WebSocket
+
+    WsEventPacket:
+      type: object
+      description: Базовый конверт (envelope) любого сообщения по протоколу WebSocket
+      properties:
+        type:
+          $ref: '#/components/schemas/WsEventType'
+        payload:
+          type: object
+          description: Полезная нагрузка пакета (зависит от type)
+        id:
+          type: string
+          description: Опциональный уникальный идентификатор запроса/пакета
+          example: "req-12345"
+        timestamp:
+          type: string
+          format: date-time
+          example: "2026-10-12T19:05:00Z"
+      required:
+        - type
+        - payload
+
+    WsAuthPayload:
+      type: object
+      description: Пакет первичной аутентификации WebSocket-соединения
+      properties:
+        token:
+          type: string
+          description: Bearer / JWT токен пользователя
+          example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+        encryptedSessionKey:
+          type: string
+          nullable: true
+          description: Сессионный AES-ключ клиента, зашифрованный RSA-ключом сервера (Base64)
+      required:
+        - token
+
+    WsSendMessagePayload:
+      type: object
+      description: Пакет отправки сообщения в чат (клиент -> сервер)
+      properties:
+        chatId:
+          type: string
+          format: uuid
+          example: a3b2c1d0-0000-1111-2222-333344445555
+        content:
+          type: string
+          description: Текст или зашифрованный AES-GCM payload
+          example: "Привет!"
+        clientMsgId:
+          type: string
+          description: Локальный ID на клиенте для сопоставления ack-ответов
+          example: "temp-msg-987"
+      required:
+        - chatId
+        - content
+
+    WsMessageAckPayload:
+      type: object
+      description: Подтверждение доставки и сохранения сообщения (сервер -> клиент)
+      properties:
+        clientMsgId:
+          type: string
+          example: "temp-msg-987"
+        status:
+          type: string
+          enum: [delivered, failed]
+          example: delivered
+        serverMessageId:
+          type: string
+          format: uuid
+          example: f1e2d3c4-b5a6-7890-1234-56789abcdef0
+      required:
+        - clientMsgId
+        - status
+
+    WsReadPayload:
+      type: object
+      description: Уведомление о прочтении сообщения
+      properties:
+        chatId:
+          type: string
+          format: uuid
+        messageId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+      required:
+        - chatId
+        - messageId
+
+    WsErrorPayload:
+      type: object
+      description: Ошибка уровня WebSocket
+      properties:
+        message:
+          type: string
+          example: "Неверный формат пакета"
+        code:
+          type: string
+          example: "INVALID_PAYLOAD"
+      required:
+        - message
