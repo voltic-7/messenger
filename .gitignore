@@ -83,11 +83,12 @@ pnpm-debug.log*
 # ENVIRONMENT VARIABLES & SECRETS
 # ==============================================================================
 # Never commit credentials or certificates!
-.env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+
+#.env
+#.env.local
+#.env.development.local
+#.env.test.local
+#.env.production.local
 
 # SSL / Crypto keys
 *.pem
