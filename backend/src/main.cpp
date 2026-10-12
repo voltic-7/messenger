@@ -1,16 +1,19 @@
+#include "logger/logger.h"
 #include <crow.h>
-#include <fmt/core.h>
 #include <nlohmann/json.hpp>
 
 #include <cstdlib>
 #include <string>
 
 int main() {
+    // Инициализация логгера для процесса разработки
+    init_dev_logger();
+
     // Получаем порт из переменной окружения SERVER_PORT или используем 8080 по умолчанию
     const char* env_port = std::getenv("SERVER_PORT");
     uint16_t port = env_port ? static_cast<uint16_t>(std::stoi(env_port)) : 8080;
 
-    fmt::print("Starting Messenger C++ HTTP Server on port {}...\n", port);
+    LOG_INFO("Запуск Messenger C++ HTTP Server на порту {}", port);
 
     crow::SimpleApp app;
 
@@ -41,14 +44,14 @@ int main() {
     // WebSocket маршрут для чата в реальном времени (на том же порту)
     CROW_WEBSOCKET_ROUTE(app, "/ws")
         .onopen([&](crow::websocket::connection& conn) {
-            fmt::print("[WebSocket] Новое подключение: {}\n", conn.get_remote_ip());
+            LOG_INFO("[WebSocket] Новое подключение: {}", conn.get_remote_ip());
         })
         .onclose([&](crow::websocket::connection& /*conn*/, const std::string& reason, uint16_t status_code) {
-            fmt::print("[WebSocket] Клиент отключился (код: {}, причина: {})\n", status_code, reason);
+            LOG_WARN("[WebSocket] Клиент отключился (код: {}, причина: {})", status_code, reason);
         })
         .onmessage([&](crow::websocket::connection& conn, const std::string& data, bool is_binary) {
             if (!is_binary) {
-                fmt::print("[WebSocket] Получено сообщение: {}\n", data);
+                LOG_DEBUG("[WebSocket] Получено сообщение: {}", data);
                 // Эхо-ответ клиенту
                 conn.send_text(data);
             }
