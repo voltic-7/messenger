@@ -1,14 +1,14 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: messanger_db
+    container_name: messenger_db
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-postgres}
     ports:
-      - "5432:5432"
+      - "${DB_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -23,7 +23,7 @@ services:
 
   migrations:
     image: migrate/migrate:v4.18.2
-    container_name: messanger_migrations
+    container_name: messenger_migrations
     command:
       - -path=/migrations
       - -database=postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-postgres}?sslmode=disable
@@ -40,13 +40,13 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: messanger_backend
+    container_name: messenger_backend
     restart: unless-stopped
     environment:
       APP_ENV: ${APP_ENV:-development}
       LOG_LEVEL: ${LOG_LEVEL:-DEBUG}
       DB_HOST: db
-      DB_PORT: ${DB_PORT:-5432}
+      DB_PORT: 5432
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-postgres}
@@ -72,10 +72,13 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    container_name: messanger_frontend
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8080}
+        VITE_WS_URL: ${VITE_WS_URL:-ws://localhost:8080/ws}
+    container_name: messenger_frontend
     restart: unless-stopped
     ports:
-      - "80:80"
+      - "${FRONTEND_PORT:-80}:80"
     depends_on:
       backend:
         condition: service_healthy
@@ -84,7 +87,7 @@ services:
 
   swagger:
     image: swaggerapi/swagger-ui:v5.33.0
-    container_name: messanger_swagger
+    container_name: messenger_swagger
     restart: unless-stopped
     ports:
       - "${SWAGGER_PORT:-8081}:8080"
