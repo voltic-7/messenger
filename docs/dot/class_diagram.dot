@@ -1,0 +1,98 @@
+// ==============================================================================
+// UML ДИАГРАММА КЛАССОВ (CLASS DIAGRAM) - ЧИСТАЯ АРХИТЕКТУРА (CLEAN ARCHITECTURE)
+// Проект: Защищенный клиент-серверный мессенджер реального времени (Messenger C++20)
+// ==============================================================================
+
+digraph MessengerClassDiagram {
+    label="UML Диаграмма классов: Архитектура бэкенда C++20 (Clean Architecture)";
+    labelloc="t";
+    fontsize=16;
+    fontname="Arial,sans-serif";
+    rankdir=BT;
+    splines=ortho;
+    nodesep=0.7;
+    ranksep=0.9;
+
+    node [fontname="Courier New,monospace", fontsize=9, shape=record, style="filled", fillcolor="#FFFFFF", color="#2D3748"];
+    edge [fontname="Arial,sans-serif", fontsize=8];
+
+    // ================== СЛОЙ 1: ДОМЕННЫЕ СУЩНОСТИ (MODELS) ==================
+    subgraph cluster_domain {
+        label="1. Доменные сущности (Domain Models)";
+        style="filled";
+        fillcolor="#F7FAFC";
+        color="#CBD5E0";
+
+        User [fillcolor="#FEFCBF", label="{User|+ id: string (UUID)\l+ username: string\l+ password_hash: string\l+ public_key: optional\<string\>\l+ created_at: string\l|}"];
+        Chat [fillcolor="#FEFCBF", label="{Chat|+ id: string (UUID)\l+ is_group: bool\l+ name: optional\<string\>\l+ created_at: string\l|}"];
+        ChatMember [fillcolor="#FEFCBF", label="{ChatMember|+ chat_id: string (UUID)\l+ user_id: string (UUID)\l+ joined_at: string\l|}"];
+        Message [fillcolor="#FEFCBF", label="{Message|+ id: string (UUID)\l+ chat_id: string (UUID)\l+ sender_id: optional\<string\>\l+ content: string (E2EE payload)\l+ created_at: string\l|}"];
+    }
+
+    // ================== СЛОЙ 2: ДОСТУП К ДАННЫМ (REPOSITORIES) ==================
+    subgraph cluster_repositories {
+        label="2. Слой доступа к данным (Repository Layer / libpqxx)";
+        style="filled";
+        fillcolor="#EBF8FF";
+        color="#BEE3F8";
+
+        UserRepository [fillcolor="#BEE3F8", label="{UserRepository|- db_connection_string: string\l|+ create_user(username, hash, key): User\l+ find_by_id(id: string): optional\<User\>\l+ find_by_username(name: string): optional\<User\>\l+ list_users(): vector\<User\>\l}"];
+        ChatRepository [fillcolor="#BEE3F8", label="{ChatRepository|- db_connection_string: string\l|+ create_chat(is_group, name): Chat\l+ add_member(chat_id, user_id): void\l+ get_user_chats(user_id): vector\<Chat\>\l+ is_member(chat_id, user_id): bool\l}"];
+        MessageRepository [fillcolor="#BEE3F8", label="{MessageRepository|- db_connection_string: string\l|+ save_message(chat_id, sender_id, text): Message\l+ get_chat_messages(chat_id, limit, before): vector\<Message\>\l}"];
+    }
+
+    // ================== СЛОЙ 3: БИЗНЕС-ЛОГИКА (SERVICES) ==================
+    subgraph cluster_services {
+        label="3. Слой сервисов и бизнес-логики (Service Layer)";
+        style="filled";
+        fillcolor="#F0FFF4";
+        color="#C6F6D5";
+
+        AuthService [fillcolor="#C6F6D5", label="{AuthService|- user_repo: shared_ptr\<UserRepository\>\l- crypto_service: shared_ptr\<CryptoService\>\l- jwt_secret: string\l|+ register_user(username, password, key): User\l+ authenticate(username, password): string (JWT)\l+ validate_token(jwt_token): optional\<string\>\l}"];
+        ChatService [fillcolor="#C6F6D5", label="{ChatService|- chat_repo: shared_ptr\<ChatRepository\>\l- message_repo: shared_ptr\<MessageRepository\>\l- user_repo: shared_ptr\<UserRepository\>\l|+ create_direct_dialog(user1_id, user2_id): Chat\l+ create_group(admin_id, name, members): Chat\l+ post_message(chat_id, sender_id, text): Message\l+ fetch_history(chat_id, user_id, limit): vector\<Message\>\l}"];
+    }
+
+    // ================== СЛОЙ 4: БЕЗОПАСНОСТЬ (SECURITY) ==================
+    subgraph cluster_security {
+        label="4. Безопасность и ключи (Security Layer)";
+        style="filled";
+        fillcolor="#FAF5FF";
+        color="#E9D8FD";
+
+        CryptoService [fillcolor="#E9D8FD", label="{CryptoService|+ hash_password(password: string): string\l+ verify_password(password, hash): bool\l+ generate_random_bytes(size: size_t): string\l}"];
+        KeyManager [fillcolor="#E9D8FD", label="{KeyManager|- server_rsa_public_key: string\l- server_rsa_private_key: string\l|+ get_server_public_key(): string\l+ validate_client_public_key(pem): bool\l}"];
+    }
+
+    // ================== СЛОЙ 5: СЕТЕВОЙ ШЛЮЗ (TRANSPORT) ==================
+    subgraph cluster_transport {
+        label="5. Сетевой транспорт (Transport: Crow HTTP REST & WebSocket)";
+        style="filled";
+        fillcolor="#FFF5F5";
+        color="#FED7D7";
+
+        HttpRouter [fillcolor="#FED7D7", label="{HttpRouter|- app: crow::SimpleApp&\l- auth_service: shared_ptr\<AuthService\>\l- chat_service: shared_ptr\<ChatService\>\l|+ register_routes(): void\l+ setup_cors(): void\l}"];
+        WsConnectionManager [fillcolor="#FED7D7", label="{WsConnectionManager|- active_connections: map\<string, connection*\>\l- hub_mutex: std::mutex\l|+ add_connection(user_id, conn): void\l+ remove_connection(conn): void\l+ send_to_user(user_id, json_payload): bool\l+ broadcast_to_chat(members, json_payload): void\l}"];
+        WsRouter [fillcolor="#FED7D7", label="{WsRouter|- conn_manager: shared_ptr\<WsConnectionManager\>\l- chat_service: shared_ptr\<ChatService\>\l- auth_service: shared_ptr\<AuthService\>\l|+ handle_open(conn): void\l+ handle_close(conn): void\l+ handle_message(conn, raw_json): void\l}"];
+    }
+
+    // ================== СВЯЗИ И ЗАВИСИМОСТИ ==================
+    // Репозитории возвращают сущности (Зависимость ..>)
+    UserRepository -> User [style="dashed", arrowhead="open", label="возвращает"];
+    ChatRepository -> Chat [style="dashed", arrowhead="open", label="возвращает"];
+    ChatRepository -> ChatMember [style="dashed", arrowhead="open", label="создает"];
+    MessageRepository -> Message [style="dashed", arrowhead="open", label="возвращает"];
+
+    // Сервисы используют репозитории и безопасность (Ассоциация -->)
+    AuthService -> UserRepository [style="solid", arrowhead="vee", label="поиск / запись"];
+    AuthService -> CryptoService [style="solid", arrowhead="vee", label="хеширование"];
+    ChatService -> ChatRepository [style="solid", arrowhead="vee", label="проверка прав"];
+    ChatService -> MessageRepository [style="solid", arrowhead="vee", label="сохранение"];
+    ChatService -> UserRepository [style="solid", arrowhead="vee", label="участники"];
+
+    // Транспорт вызывает сервисы
+    HttpRouter -> AuthService [style="solid", arrowhead="vee", label="вызов"];
+    HttpRouter -> ChatService [style="solid", arrowhead="vee", label="вызов"];
+    WsRouter -> WsConnectionManager [style="solid", arrowhead="diamond", label="пул сессий"];
+    WsRouter -> ChatService [style="solid", arrowhead="vee", label="доставка"];
+    WsRouter -> AuthService [style="solid", arrowhead="vee", label="проверка токена"];
+}
