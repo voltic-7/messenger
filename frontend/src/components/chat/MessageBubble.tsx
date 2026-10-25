@@ -1,23 +1,41 @@
 import React from 'react';
 import { Message } from '../../types';
 import { formatMessageTime, getUsernameColor, getInitials, getAvatarColors } from '../../utils/formatters';
-import { Check, CheckCheck, Clock } from 'lucide-react';
+import { Check, CheckCheck, Clock, AlertCircle } from 'lucide-react';
 
 interface MessageBubbleProps {
   message: Message;
   isOutgoing: boolean;
   showSenderHeader?: boolean;
+  onRetry?: (messageId: string) => void;
 }
 
 export const MessageBubble: React.FC<MessageBubbleProps> = ({
   message,
   isOutgoing,
   showSenderHeader = false,
+  onRetry,
 }) => {
   const renderStatus = () => {
     if (!isOutgoing) return null;
     if (message.status === 'sending') {
       return <Clock className="w-3 h-3 text-[#6c98c6]" />;
+    }
+    if (message.status === 'failed') {
+      return (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onRetry?.(message.id);
+          }}
+          title="Не удалось отправить. Нажмите, чтобы повторить"
+          className="inline-flex items-center gap-1 text-rose-400 hover:text-rose-300 transition-colors cursor-pointer pointer-events-auto select-none"
+        >
+          <AlertCircle className="w-3.5 h-3.5 stroke-[2.5]" />
+          <span className="text-[10px] underline font-medium">Повторить</span>
+        </button>
+      );
     }
     if (message.status === 'read' || message.status === 'delivered') {
       return <CheckCheck className="w-3.5 h-3.5 text-[#4fae6a]" />;
@@ -49,7 +67,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           isOutgoing
             ? 'bg-[#2b5278] text-white rounded-2xl bubble-tail-out'
             : 'bg-[#182533] text-[#f5f5f5] rounded-2xl bubble-tail-in'
-        }`}
+        } ${message.status === 'failed' ? 'border border-rose-500/50' : ''}`}
       >
         {/* Sender Name in Group */}
         {showSenderHeader && !isOutgoing && message.senderUsername && (
@@ -68,8 +86,12 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
         {/* Time and Status in Bottom Right Corner (Telegram Style) */}
         <div
-          className={`absolute bottom-1.5 right-2 flex items-center gap-1 text-[11px] select-none pointer-events-none ${
-            isOutgoing ? 'text-[#6c98c6]' : 'text-[#708499]'
+          className={`absolute bottom-1.5 right-2 flex items-center gap-1 text-[11px] select-none ${
+            message.status === 'failed'
+              ? 'text-rose-400'
+              : isOutgoing
+              ? 'text-[#6c98c6]'
+              : 'text-[#708499]'
           }`}
         >
           <span title="E2EE зашифровано">{formatMessageTime(message.createdAt)}</span>

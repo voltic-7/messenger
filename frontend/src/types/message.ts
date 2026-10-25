@@ -3,6 +3,8 @@ export interface EncryptedPayload {
   ciphertext: string;
   algorithm: 'AES-GCM-256';
   senderKeyFingerprint?: string;
+  wrappedKey?: string;
+  senderWrappedKey?: string;
 }
 
 export type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
