@@ -27,6 +27,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
     activeChat,
     messages,
     sendMessage,
+    retryMessage,
     isLoadingMessages,
   } = useChat();
 
@@ -250,6 +251,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
                 message={msg}
                 isOutgoing={msg.senderId === user?.id}
                 showSenderHeader={activeChat.isGroup}
+                onRetry={retryMessage}
               />
             ))
           ) : (

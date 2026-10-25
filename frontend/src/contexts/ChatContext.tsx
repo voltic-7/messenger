@@ -6,10 +6,11 @@ import React, {
   useCallback,
   useMemo,
 } from 'react';
-import { Chat, Message, User, CreateChatPayload } from '../types';
+import { Chat, Message, User, CreateChatPayload, EncryptedPayload } from '../types';
 import { api } from '../services/api';
 import { wsClient } from '../services/websocket';
 import { useAuth } from './AuthContext';
+import { CryptoService } from '../security/crypto/crypto';
 
 interface ChatContextType {
   chats: Chat[];
@@ -24,6 +25,7 @@ interface ChatContextType {
   selectChat: (chatId: string | null) => void;
   openSavedMessages: () => void;
   sendMessage: (content: string) => Promise<void>;
+  retryMessage: (messageId: string) => Promise<void>;
   createDirectChat: (user: User) => Promise<Chat>;
   createGroupChat: (name: string, memberIds: string[]) => Promise<Chat>;
   refreshChats: () => Promise<void>;
@@ -34,7 +36,7 @@ const ChatContext = createContext<ChatContextType | undefined>(undefined);
 // Web Audio API subtle notification sound (zero external asset dependency)
 function playNotificationSound() {
   try {
-    const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
+    const ctx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
@@ -52,13 +54,134 @@ function playNotificationSound() {
 }
 
 export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user } = useAuth();
+  const { user, keysData, sessionAesKey } = useAuth();
   const [chats, setChats] = useState<Chat[]>([]);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [messagesMap, setMessagesMap] = useState<Record<string, Message[]>>({});
   const [isLoadingChats, setIsLoadingChats] = useState<boolean>(true);
   const [isLoadingMessages, setIsLoadingMessages] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
+
+  // ==================== E2EE ENCRYPT & DECRYPT HELPERS ====================
+
+  /**
+   * Encrypt message content for network transport:
+   * - 1-on-1 direct chat: Hybrid RSA-OAEP + AES-GCM (wraps ephemeral AES key with recipient's and sender's RSA keys)
+   * - Saved Messages & Group chats: AES-GCM session key
+   */
+  const encryptMessageContent = useCallback(
+    async (plaintext: string, targetChat: Chat): Promise<string> => {
+      try {
+        const isSaved = targetChat.id === 'saved-messages' || targetChat.isSavedMessages;
+
+        // 1. Direct 1-on-1 Chat Hybrid Encryption
+        if (!targetChat.isGroup && !isSaved) {
+          const otherMember = targetChat.members.find((m) => m.id !== user?.id) || targetChat.members[0];
+          let recipientPubKeyPem = otherMember?.publicKey || null;
+
+          if (!recipientPubKeyPem && otherMember?.id) {
+            recipientPubKeyPem = await api.getUserPublicKey(otherMember.id);
+          }
+
+          if (recipientPubKeyPem) {
+            const ephemeralAes = await CryptoService.generateAesKey();
+            const aesSerialized = await CryptoService.encryptAesGcm(
+              ephemeralAes,
+              plaintext,
+              keysData?.keyFingerprint
+            );
+            const aesPayload: EncryptedPayload = JSON.parse(aesSerialized);
+
+            const recipientPubKey = await CryptoService.importPublicKeyPem(recipientPubKeyPem);
+            const wrappedKey = await CryptoService.encryptSessionKeyWithRsa(ephemeralAes, recipientPubKey);
+
+            let senderWrappedKey: string | undefined;
+            if (keysData?.publicKeyPem) {
+              const senderPubKey = await CryptoService.importPublicKeyPem(keysData.publicKeyPem);
+              senderWrappedKey = await CryptoService.encryptSessionKeyWithRsa(ephemeralAes, senderPubKey);
+            }
+
+            const fullPayload: EncryptedPayload = {
+              ...aesPayload,
+              wrappedKey,
+              senderWrappedKey,
+            };
+            return JSON.stringify(fullPayload);
+          }
+        }
+
+        // 2. Saved Messages / Group Chats / Fallback Symmetric Encryption
+        if (sessionAesKey) {
+          return await CryptoService.encryptAesGcm(sessionAesKey, plaintext, keysData?.keyFingerprint);
+        }
+
+        return plaintext;
+      } catch (err) {
+        console.warn('E2EE encryption fallback to plaintext:', err);
+        return plaintext;
+      }
+    },
+    [user?.id, keysData, sessionAesKey]
+  );
+
+  /**
+   * Asynchronously decrypt incoming message payload using RSA Private Key or Session AES Key.
+   * If message is already plain text or fallback, returns it unchanged.
+   */
+  const decryptMessageContent = useCallback(
+    async (rawContent: string): Promise<string> => {
+      if (!rawContent || typeof rawContent !== 'string' || !rawContent.trim().startsWith('{')) {
+        return rawContent;
+      }
+
+      let payload: EncryptedPayload;
+      try {
+        payload = JSON.parse(rawContent);
+      } catch {
+        return rawContent;
+      }
+
+      if (!payload || !payload.ciphertext || !payload.iv) {
+        return rawContent;
+      }
+
+      // 1. If hybrid payload with wrappedKey / senderWrappedKey and user has privateKey
+      if ((payload.wrappedKey || payload.senderWrappedKey) && keysData?.privateKeyPem) {
+        try {
+          const privKey = await CryptoService.importPrivateKeyPem(keysData.privateKeyPem);
+          const keysToTry = [payload.senderWrappedKey, payload.wrappedKey].filter(Boolean) as string[];
+
+          for (const wrappedKeyStr of keysToTry) {
+            try {
+              const unwrappedAes = await CryptoService.decryptSessionKeyWithRsa(wrappedKeyStr, privKey);
+              return await CryptoService.decryptAesGcm(unwrappedAes, rawContent);
+            } catch {
+              // Try next key if this one wasn't for this private key
+            }
+          }
+        } catch (rsaErr) {
+          console.warn('RSA unwrapping attempt failed:', rsaErr);
+        }
+      }
+
+      // 2. Fallback to session AES key
+      if (sessionAesKey) {
+        try {
+          return await CryptoService.decryptAesGcm(sessionAesKey, rawContent);
+        } catch {
+          // Continue to raw return
+        }
+      }
+
+      // Return raw or protected label if decryption is impossible
+      return rawContent.length > 60 && rawContent.includes('ciphertext')
+        ? '[Зашифрованное E2EE сообщение]'
+        : rawContent;
+    },
+    [keysData?.privateKeyPem, sessionAesKey]
+  );
+
+  // ==================== CHAT INITIALIZATION & HELPERS ====================
 
   const ensureSavedMessagesChat = useCallback((currentUser: User, chatList: Chat[]): Chat[] => {
     if (chatList.some((c) => c.id === 'saved-messages' || c.isSavedMessages)) {
@@ -87,20 +210,35 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return [savedChat, ...chatList];
   }, []);
 
-  // Load chats on authentication
+  // Load chats on authentication with decrypted lastMessage previews
   const refreshChats = useCallback(async () => {
     if (!user) return;
     setIsLoadingChats(true);
     try {
       const fetchedChats = await api.getChats();
-      setChats(ensureSavedMessagesChat(user, fetchedChats));
+      const decryptedChats = await Promise.all(
+        fetchedChats.map(async (c) => {
+          if (c.lastMessage?.content) {
+            const dec = await decryptMessageContent(c.lastMessage.content);
+            return {
+              ...c,
+              lastMessage: {
+                ...c.lastMessage,
+                content: dec,
+              },
+            };
+          }
+          return c;
+        })
+      );
+      setChats(ensureSavedMessagesChat(user, decryptedChats));
     } catch (err) {
       console.error('Failed to load chats:', err);
       setChats(ensureSavedMessagesChat(user, []));
     } finally {
       setIsLoadingChats(false);
     }
-  }, [user, ensureSavedMessagesChat]);
+  }, [user, decryptMessageContent, ensureSavedMessagesChat]);
 
   useEffect(() => {
     if (user) {
@@ -112,7 +250,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [user, refreshChats]);
 
-  // Load messages when active chat changes
+  // Load and decrypt messages when active chat changes
   useEffect(() => {
     let isCurrent = true;
 
@@ -121,11 +259,18 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsLoadingMessages(true);
       try {
         const rawMsgs = await api.getMessages(activeChatId);
-        const processed = rawMsgs.map((m) => ({
-          ...m,
-          content: m.content || m.encryptedContent || '',
-          isOutgoing: m.senderId === user.id || m.senderUsername === user.username,
-        }));
+        const processed = await Promise.all(
+          rawMsgs.map(async (m) => {
+            const rawContent = m.content || m.encryptedContent || '';
+            const decryptedContent = await decryptMessageContent(rawContent);
+            return {
+              ...m,
+              content: decryptedContent,
+              encryptedContent: rawContent,
+              isOutgoing: m.senderId === user.id || m.senderUsername === user.username,
+            };
+          })
+        );
 
         if (isCurrent) {
           setMessagesMap((prev) => ({
@@ -151,19 +296,22 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       isCurrent = false;
     };
-  }, [activeChatId, user]);
+  }, [activeChatId, user, decryptMessageContent]);
 
-  // WebSocket event subscriptions
+  // WebSocket event subscriptions with real-time E2EE decryption
   useEffect(() => {
     if (!user) return;
 
     // Incoming message
-    const unsubMsg = wsClient.on<any>('message', (incoming) => {
+    const unsubMsg = wsClient.on<Message>('message', async (incoming) => {
       const isOutgoing = incoming.senderId === user.id || incoming.senderUsername === user.username;
-      const content = incoming.content || incoming.encryptedContent || '';
+      const rawContent = incoming.content || incoming.encryptedContent || '';
+      const decryptedContent = await decryptMessageContent(rawContent);
+
       const enrichedMsg: Message = {
         ...incoming,
-        content,
+        content: decryptedContent,
+        encryptedContent: rawContent,
         isOutgoing,
         status: 'read',
       };
@@ -202,15 +350,17 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       unsubMsg();
     };
-  }, [user, activeChatId]);
+  }, [user, activeChatId, decryptMessageContent]);
 
-  // Send message
+  // ==================== SEND & RETRY MESSAGE ====================
+
   const sendMessage = useCallback(
     async (content: string) => {
       if (!activeChatId || !user || !content.trim()) return;
 
       const trimmedContent = content.trim();
       const clientMsgId = 'msg-' + Date.now();
+      const currentChat = chats.find((c) => c.id === activeChatId);
 
       const optimisticMessage: Message = {
         id: clientMsgId,
@@ -224,7 +374,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isOutgoing: true,
       };
 
-      // Optimistic UI update
+      // 1. Optimistic UI update (user sees plaintext in the bubble)
       setMessagesMap((prev) => ({
         ...prev,
         [activeChatId]: [...(prev[activeChatId] || []), optimisticMessage],
@@ -237,16 +387,26 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         )
       );
 
-      // Send through WebSocket
+      // 2. Encrypt payload for network transport
+      let networkPayload = trimmedContent;
+      if (currentChat) {
+        try {
+          networkPayload = await encryptMessageContent(trimmedContent, currentChat);
+        } catch (encErr) {
+          console.warn('E2EE encryption fallback to plaintext:', encErr);
+        }
+      }
+
+      // 3. Send through WebSocket
       wsClient.send('message', {
         chatId: activeChatId,
-        content: trimmedContent,
+        content: networkPayload,
         clientMsgId,
       });
 
-      // Also persist to API
+      // 4. Persist to API
       try {
-        const persisted = await api.sendMessage(activeChatId, trimmedContent);
+        const persisted = await api.sendMessage(activeChatId, networkPayload);
         setMessagesMap((prev) => ({
           ...prev,
           [activeChatId]: (prev[activeChatId] || []).map((m) =>
@@ -257,12 +417,78 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }));
       } catch (err) {
         console.error('Failed to persist message via API:', err);
+        // Mark optimistic message as failed
+        setMessagesMap((prev) => ({
+          ...prev,
+          [activeChatId]: (prev[activeChatId] || []).map((m) =>
+            m.id === clientMsgId ? { ...m, status: 'failed' } : m
+          ),
+        }));
       }
     },
-    [activeChatId, user]
+    [activeChatId, user, chats, encryptMessageContent]
   );
 
-  // Create 1-on-1 direct chat
+  const retryMessage = useCallback(
+    async (messageId: string) => {
+      if (!activeChatId || !user) return;
+
+      const chatMsgs = messagesMap[activeChatId] || [];
+      const targetMsg = chatMsgs.find((m) => m.id === messageId);
+      if (!targetMsg) return;
+
+      const currentChat = chats.find((c) => c.id === activeChatId);
+      const contentToResend = targetMsg.content;
+
+      // Update status back to 'sending'
+      setMessagesMap((prev) => ({
+        ...prev,
+        [activeChatId]: (prev[activeChatId] || []).map((m) =>
+          m.id === messageId ? { ...m, status: 'sending' } : m
+        ),
+      }));
+
+      // Encrypt payload
+      let networkPayload = contentToResend;
+      if (currentChat) {
+        try {
+          networkPayload = await encryptMessageContent(contentToResend, currentChat);
+        } catch (encErr) {
+          console.warn('Encryption fallback on retry:', encErr);
+        }
+      }
+
+      // Send via WebSocket
+      wsClient.send('message', {
+        chatId: activeChatId,
+        content: networkPayload,
+        clientMsgId: messageId,
+      });
+
+      // Send via API
+      try {
+        const persisted = await api.sendMessage(activeChatId, networkPayload);
+        setMessagesMap((prev) => ({
+          ...prev,
+          [activeChatId]: (prev[activeChatId] || []).map((m) =>
+            m.id === messageId ? { ...m, id: persisted.id || m.id, status: 'sent' } : m
+          ),
+        }));
+      } catch (err) {
+        console.error('Retry failed:', err);
+        setMessagesMap((prev) => ({
+          ...prev,
+          [activeChatId]: (prev[activeChatId] || []).map((m) =>
+            m.id === messageId ? { ...m, status: 'failed' } : m
+          ),
+        }));
+      }
+    },
+    [activeChatId, user, messagesMap, chats, encryptMessageContent]
+  );
+
+  // ==================== CHAT CREATION & NAVIGATION ====================
+
   const createDirectChat = useCallback(
     async (targetUser: User): Promise<Chat> => {
       if (!user) throw new Error('Not authenticated');
@@ -290,7 +516,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [user, chats]
   );
 
-  // Create Group Chat
   const createGroupChat = useCallback(
     async (name: string, memberIds: string[]): Promise<Chat> => {
       if (!user) throw new Error('Not authenticated');
@@ -355,6 +580,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         selectChat,
         openSavedMessages,
         sendMessage,
+        retryMessage,
         createDirectChat,
         createGroupChat,
         refreshChats,

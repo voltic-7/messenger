@@ -97,6 +97,7 @@ class ApiClient {
       const user: User = {
         id: crypto.randomUUID ? crypto.randomUUID() : 'user-' + Date.now(),
         username: body.username,
+        publicKey: body.publicKey,
         createdAt: new Date().toISOString(),
       };
       const token = 'jwt-token-' + btoa(user.username);
@@ -418,13 +419,13 @@ class ApiClient {
   }
 
   async getChats(): Promise<Chat[]> {
-    const chats = await this.request<any[]>('/chats');
+    const chats = await this.request<Chat[]>('/chats');
     return chats.map((c) => ({
       ...c,
       lastMessage: c.lastMessage
         ? {
             ...c.lastMessage,
-            content: c.lastMessage.content || c.lastMessage.encryptedContent || c.lastMessage.encrypted_content || '',
+            content: c.lastMessage.content || c.lastMessage.encryptedContent || '',
           }
         : undefined,
     }));
@@ -438,15 +439,15 @@ class ApiClient {
   }
 
   async getMessages(chatId: string): Promise<Message[]> {
-    const msgs = await this.request<any[]>(`/chats/${chatId}/messages`);
+    const msgs = await this.request<Message[]>(`/chats/${chatId}/messages`);
     return msgs.map((m) => ({
       ...m,
-      content: m.content || m.encryptedContent || m.encrypted_content || '',
+      content: m.content || m.encryptedContent || '',
     }));
   }
 
   async sendMessage(chatId: string, content: string): Promise<Message> {
-    const res = await this.request<any>(`/chats/${chatId}/messages`, {
+    const res = await this.request<Message>(`/chats/${chatId}/messages`, {
       method: 'POST',
       body: JSON.stringify({ content, encryptedContent: content }),
     });
@@ -458,6 +459,35 @@ class ApiClient {
 
   async searchUsers(query: string): Promise<User[]> {
     return await this.request<User[]>(`/users?q=${encodeURIComponent(query)}`);
+  }
+
+  async getUserPublicKey(userId: string): Promise<string | null> {
+    try {
+      const user = await this.request<User>(`/users/${userId}`);
+      if (user && user.publicKey) {
+        return user.publicKey;
+      }
+    } catch {
+      // In offline / fallback mode, check localStorage
+    }
+
+    // 1. Check local keypair by username or ID
+    const directKey = localStorage.getItem(`messenger_keys_${userId}`);
+    if (directKey) {
+      try {
+        const parsed = JSON.parse(directKey);
+        if (parsed.publicKeyPem) return parsed.publicKeyPem;
+      } catch {
+        // ignore
+      }
+    }
+
+    // 2. Check mock users
+    const mockUsers = this.getMockUsers();
+    const found = mockUsers.find((u) => u.id === userId || u.username === userId);
+    if (found?.publicKey) return found.publicKey;
+
+    return null;
   }
 }
 

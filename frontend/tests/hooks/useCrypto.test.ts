@@ -62,4 +62,34 @@ describe('Hybrid Crypto Service (RSA-OAEP + AES-GCM)', () => {
     const serverDecryptedText = await CryptoService.decryptAesGcm(serverDecryptedAes, ciphertextPayload);
     expect(serverDecryptedText).toBe(plaintext);
   });
+
+  it('supports dual-wrapped hybrid payload for sender and recipient', async () => {
+    // Alice (sender)
+    const aliceKeys = await CryptoService.generateRsaKeyPair();
+    // Bob (recipient)
+    const bobKeys = await CryptoService.generateRsaKeyPair();
+
+    // Ephemeral AES
+    const ephemeralAes = await CryptoService.generateAesKey();
+    const secretText = 'Конфиденциальное сообщение между Алисой и Бобом';
+
+    // Encrypt content with ephemeral AES
+    const serializedAes = await CryptoService.encryptAesGcm(ephemeralAes, secretText);
+    const parsedPayload = JSON.parse(serializedAes);
+
+    // Wrap for Bob (recipient)
+    const wrappedForBob = await CryptoService.encryptSessionKeyWithRsa(ephemeralAes, bobKeys.publicKey);
+    // Wrap for Alice (sender)
+    const wrappedForAlice = await CryptoService.encryptSessionKeyWithRsa(ephemeralAes, aliceKeys.publicKey);
+
+    // Bob unwraps and decrypts
+    const bobAes = await CryptoService.decryptSessionKeyWithRsa(wrappedForBob, bobKeys.privateKey);
+    const bobDecrypted = await CryptoService.decryptAesGcm(bobAes, JSON.stringify(parsedPayload));
+    expect(bobDecrypted).toBe(secretText);
+
+    // Alice unwraps and decrypts
+    const aliceAes = await CryptoService.decryptSessionKeyWithRsa(wrappedForAlice, aliceKeys.privateKey);
+    const aliceDecrypted = await CryptoService.decryptAesGcm(aliceAes, JSON.stringify(parsedPayload));
+    expect(aliceDecrypted).toBe(secretText);
+  });
 });
