@@ -37,16 +37,21 @@ FROM ubuntu:26.04
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libssl3 \
     libpq5 \
-    libpqxx-dev \
-    libfmt-dev \
+    libpqxx-7.10 \
+    libfmt10 \
     curl \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
+# Создаем непривилегированного системного пользователя и группу
+RUN groupadd -r appgroup && useradd -r -g appgroup -d /app -s /sbin/nologin appuser
+
 WORKDIR /app
 
-# Копируем скомпилированный бинарник из builder stage
-COPY --from=builder /app/build/backend_server /app/backend_server
+# Копируем скомпилированный бинарник из builder stage с правами appuser
+COPY --from=builder --chown=appuser:appgroup /app/build/backend_server /app/backend_server
+
+USER appuser
 
 EXPOSE 8080
 
