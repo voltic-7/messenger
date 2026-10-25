@@ -1,8 +1,11 @@
 cmake-build-*
 build
+.git
+.env
 .idea
 .vscode
 tests
 *.user
 *.o
 *.obj
+*.log
