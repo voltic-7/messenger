@@ -15,7 +15,8 @@
     
         uint16_t port = config.server.port;
         LOG_INFO("Запуск Messenger C++ HTTP Server на порту {} (окружение: {})...", port, config.app_env);
-    
+
+
         crow::SimpleApp app;
     
         // Главный маршрут
