@@ -1,49 +1,49 @@
 #include "logger/logger.h"
 #include "config/config.h"
 
-// Добавили наши новые заголовочные файлы для базы, сервиса и хендлера
 #include "security/keys/key_manager.h"
 #include "repository/user/user_repository.h"
 #include "service/auth/auth_service.h"
 #include "transport/http/handlers/auth/auth_handler.h"
+
+// Подключаем компоненты WebSocket
+#include "transport/ws/hub/ws_connection_manager.h"
+#include "transport/ws/handlers/ws_message_handler.h"
+#include "transport/ws/router/ws_router.h" // <-- Наш новый роутер
 
 #include <crow.h>
 #include <nlohmann/json.hpp>
 #include <string>
 
 int main() {
-    // 1. Инициализация конфигурации (.env + переменные окружения)
     const auto& config = InitConfig(".env");
-
-    // 2. Настройка уровня логирования из конфигурации
     init_logger(config.log_level);
 
     uint16_t port = config.server.port;
     LOG_INFO("Запуск Messenger C++ HTTP Server на порту {} (окружение: {})...", port, config.app_env);
 
-    // 3. Инициализируем RSA-ключи сервера при старте
     security::KeyManager::initializeServerKeys();
-    LOG_INFO("RSA-ключи сервера успешно инициализированы.");
 
-    // 4. Инициализируем репозиторий БД (строку подключения можно вынести в config, 
-    // но пока для примера соберем её из параметров конфигурации или передадим напрямую)
-    std::string dbConnStr = "host=" + config.db.host + 
-                            " port=" + std::to_string(config.db.port) + 
-                            " dbname=" + config.db.name + 
-                            " user=" + config.db.user + 
+    std::string dbConnStr = "host=" + config.db.host +
+                            " port=" + std::to_string(config.db.port) +
+                            " dbname=" + config.db.name +
+                            " user=" + config.db.user +
                             " password=" + config.db.password;
-                            
-    database::UserRepository userRepo(dbConnStr);
 
-    // 5. Создаем сервис бизнес-логики авторизации
+    database::UserRepository userRepo(dbConnStr);
     service::AuthService authService(userRepo);
+
+    // Инициализируем WebSocket компоненты
+    transport::ws::WsConnectionManager wsManager;
+    transport::ws::WsMessageHandler wsHandler(wsManager);
 
     crow::SimpleApp app;
 
-    // --- РЕГИСТРАЦИЯ МАРШРУТОВ ---
-
-    // Регистрируем наши новые маршруты авторизации и криптографии (/api/auth/register, /api/auth/login, /api/crypto/server-key)
+    // 1. Регистрация HTTP маршрутов авторизации
     transport::http::AuthHandler::registerRoutes(app, authService);
+
+    // 2. Регистрация WebSocket маршрутов через роутер
+    transport::ws::WsRouter::registerRoutes(app, wsManager, wsHandler);
 
     // Главный маршрут
     CROW_ROUTE(app, "/")([]() {
@@ -58,7 +58,7 @@ int main() {
         return response;
     });
 
-    // Health-check эндпоинт для docker-compose и мониторинга
+    // Health-check
     CROW_ROUTE(app, "/health")([]() {
         nlohmann::json res;
         res["status"] = "healthy";
@@ -69,23 +69,7 @@ int main() {
         return response;
     });
 
-    // WebSocket маршрут для чата в реальном времени (на том же порту)
-    CROW_WEBSOCKET_ROUTE(app, "/ws")
-        .onopen([&](crow::websocket::connection& conn) {
-            LOG_INFO("[WebSocket] Новое подключение: {}", conn.get_remote_ip());
-        })
-        .onclose([&](crow::websocket::connection& /*conn*/, const std::string& reason, uint16_t status_code) {
-            LOG_WARN("[WebSocket] Клиент отключился (код: {}, причина: {})", status_code, reason);
-        })
-        .onmessage([&](crow::websocket::connection& conn, const std::string& data, bool is_binary) {
-            if (!is_binary) {
-                LOG_DEBUG("[WebSocket] Получено сообщение: {}", data);
-                // Эхо-ответ клиенту
-                conn.send_text(data);
-            }
-        });
-
-    // Обработка preflight CORS запросов
+    // Обработка CORS preflight
     CROW_ROUTE(app, "/<path>")
         .methods(crow::HTTPMethod::OPTIONS)([](const std::string&) {
             crow::response response(204);

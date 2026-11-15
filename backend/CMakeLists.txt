@@ -22,10 +22,13 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(Crow)
 
-file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "src/*.cpp")
+file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h"
+)
 
 add_executable(backend_server ${SOURCES})
-target_include_directories(backend_server PRIVATE src)
+target_include_directories(backend_server PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(backend_server PRIVATE
     Crow::Crow
     fmt::fmt
