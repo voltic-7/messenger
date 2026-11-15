@@ -27,11 +27,7 @@ int main() {
 
     security::KeyManager::initializeServerKeys();
 
-    std::string dbConnStr = "host=" + config.db.host +
-                            " port=" + std::to_string(config.db.port) +
-                            " dbname=" + config.db.name +
-                            " user=" + config.db.user +
-                            " password=" + config.db.password;
+    std::string dbConnStr = config.db.get_connection_string();
 
     // Репозитории
     database::UserRepository userRepo(dbConnStr);
@@ -44,7 +40,7 @@ int main() {
 
     // WebSocket инфраструктура
     transport::ws::WsConnectionManager wsManager;
-    transport::ws::WsMessageHandler wsHandler(wsManager, messageRepo);
+    transport::ws::WsMessageHandler wsHandler(wsManager, messageRepo, &chatRepo);
 
     crow::SimpleApp app;
 

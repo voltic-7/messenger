@@ -10,17 +10,24 @@ namespace transport::ws {
     class WsConnectionManager {
     public:
         // Зарегистрировать пользователя онлайн
-        void addConnection(int64_t userId, crow::websocket::connection* conn);
+        void addConnection(const std::string& userId, crow::websocket::connection* conn);
 
         // Удалить пользователя при отключении
-        void removeConnection(int64_t userId);
+        void removeConnection(const std::string& userId);
+
+        // Удалить соединение при закрытии сокета
+        void removeConnectionByConn(crow::websocket::connection* conn);
+
+        // Получить userId по указателю на соединение
+        std::string getUserIdByConn(crow::websocket::connection* conn);
 
         // Отправить сообщение конкретному пользователю по его ID
-        void sendToUser(int64_t userId, const std::string& message);
+        void sendToUser(const std::string& userId, const std::string& message);
 
     private:
-        std::unordered_map<int64_t, crow::websocket::connection*> connections_;
-        std::mutex mutex_; // Для потокобезопасности (ведь у нас multithreaded сервер!)
+        std::unordered_map<std::string, crow::websocket::connection*> connections_;
+        std::unordered_map<crow::websocket::connection*, std::string> connToUser_;
+        std::mutex mutex_; // Для потокобезопасности
     };
 
 } // namespace transport::ws

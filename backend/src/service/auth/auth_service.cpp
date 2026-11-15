@@ -7,9 +7,9 @@ namespace service {
     AuthService::AuthService(database::UserRepository& userRepo)
         : userRepo_(userRepo) {}
 
-    std::string AuthService::registerUser(const std::string& username, const std::string& password, const std::string& publicKey) {
-        // 1. Проверяем, что клиент прислал корректный публичный RSA-ключ
-        if (!security::KeyManager::validateUserPublicKey(publicKey)) {
+    std::string AuthService::registerUser(const std::string& username, const std::string& password, const std::string& publicKey, std::string* outUserId) {
+        // 1. Если публичный RSA-ключ передан, проверяем его валидность
+        if (!publicKey.empty() && !security::KeyManager::validateUserPublicKey(publicKey)) {
             return "Invalid RSA public key";
         }
 
@@ -17,11 +17,10 @@ namespace service {
         std::string passwordHash = security::CryptoService::hashPassword(password);
 
         // 3. Сохраняем нового пользователя в PostgreSQL через репозиторий
-        if (!userRepo_.createUser(username, passwordHash, publicKey)) {
+        if (!userRepo_.createUser(username, passwordHash, publicKey, outUserId)) {
             return "Username already exists or database error";
         }
 
-        // Возвращаем пустую строку как сигнал успешной регистрации
         return "";
     }
 
@@ -39,9 +38,10 @@ namespace service {
 
         // 3. Генерируем токен авторизации и собираем результат для ответа клиенту
         AuthResult result;
-        result.token = security::CryptoService::generateToken(std::to_string(userOpt->id));
+        result.token = security::CryptoService::generateToken(userOpt->id);
         result.userId = userOpt->id;
         result.username = userOpt->username;
+        result.publicKey = userOpt->publicKey;
 
         return result;
     }

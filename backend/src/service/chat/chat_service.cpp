@@ -5,16 +5,24 @@ namespace service {
     ChatService::ChatService(database::ChatRepository& chatRepo, database::MessageRepository& messageRepo)
         : chatRepo_(chatRepo), messageRepo_(messageRepo) {}
 
-    int64_t ChatService::createChat(const std::vector<int64_t>& userIds) {
-        return chatRepo_.createChat(userIds);
+    std::string ChatService::createChat(const std::vector<std::string>& userIds, bool isGroup, const std::string& name) {
+        return chatRepo_.createChat(userIds, isGroup, name);
     }
 
-    void ChatService::saveMessage(int64_t senderId, int64_t chatId, const std::string& content) {
-        messageRepo_.saveMessage(senderId, chatId, content);
+    std::string ChatService::saveMessage(const std::string& senderId, const std::string& chatId, const std::string& content) {
+        return messageRepo_.saveMessage(senderId, chatId, content);
     }
 
-    std::vector<database::MessageModel> ChatService::getChatHistory(int64_t chatId, int limit) {
+    std::vector<database::MessageModel> ChatService::getChatHistory(const std::string& chatId, int limit) {
         return messageRepo_.getMessagesForChat(chatId, limit);
+    }
+
+    std::vector<database::ChatRecord> ChatService::getUserChats(const std::string& userId) {
+        return chatRepo_.getUserChats(userId);
+    }
+
+    std::vector<std::string> ChatService::getChatMemberIds(const std::string& chatId) {
+        return chatRepo_.getChatMemberIds(chatId);
     }
 
 } // namespace service

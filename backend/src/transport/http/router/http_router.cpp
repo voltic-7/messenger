@@ -10,8 +10,8 @@ namespace transport::http {
                                    service::ChatService& chatService,
                                    database::UserRepository& userRepo) {
 
-        // 1. Регистрируем маршруты авторизации (/api/auth/register, /api/auth/login и т.д.)
-        AuthHandler::registerRoutes(app, authService);
+        // 1. Регистрируем маршруты авторизации (/api/auth/register, /api/auth/login, /api/auth/me)
+        AuthHandler::registerRoutes(app, authService, userRepo);
 
         // 2. Регистрируем маршруты для работы с чатами (/api/chats)
         ChatHandler::registerRoutes(app, chatService);

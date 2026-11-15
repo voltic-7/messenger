@@ -5,13 +5,20 @@
 #include <openssl/err.h>
 #include <stdexcept>
 #include <memory>
+#include <mutex>
 
 namespace security {
 
 // Статические переменные для хранения ключей сервера в памяти
 static EVP_PKEY* serverKeypair = nullptr;
+static std::mutex serverKeyMutex;
 
 void KeyManager::initializeServerKeys() {
+    std::lock_guard<std::mutex> lock(serverKeyMutex);
+    if (serverKeypair != nullptr) {
+        return; // Уже инициализирован
+    }
+
     // 1. Создаем генератор контекста для RSA
     EVP_PKEY_CTX* ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, nullptr);
     if (!ctx) {
@@ -37,6 +44,7 @@ void KeyManager::initializeServerKeys() {
 
     EVP_PKEY_CTX_free(ctx);
 }
+
 
 std::string KeyManager::getServerPublicKey() {
     if (!serverKeypair) {

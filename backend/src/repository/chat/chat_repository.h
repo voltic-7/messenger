@@ -5,16 +5,43 @@
 
 namespace database {
 
+    struct ChatMemberInfo {
+        std::string userId;
+        std::string username;
+        std::string publicKey;
+    };
+
+    struct ChatRecord {
+        std::string id;
+        bool isGroup{false};
+        std::string name;
+        std::string createdAt;
+        std::vector<ChatMemberInfo> members;
+        std::string lastMessageContent;
+        std::string lastMessageCreatedAt;
+    };
+
     class ChatRepository {
     public:
         explicit ChatRepository(const std::string& connStr);
 
-        // Создать новый чат между пользователями
-        int64_t createChat(const std::vector<int64_t>& userIds);
+        // Создать новый чат между пользователями (сохраняет в chats и chat_members)
+        std::string createChat(const std::vector<std::string>& userIds, bool isGroup = false, const std::string& name = "");
 
-        // Получить список чатов конкретного пользователя
-        // (Пока оставляем интерфейс-скелет, который можно будет наполнить логикой)
-        bool chatExists(int64_t chatId);
+        // Добавить участника в чат
+        void addMember(const std::string& chatId, const std::string& userId);
+
+        // Получить список чатов пользователя
+        std::vector<ChatRecord> getUserChats(const std::string& userId);
+
+        // Проверить, является ли пользователь участником чата
+        bool isMember(const std::string& chatId, const std::string& userId);
+
+        // Проверка существования чата
+        bool chatExists(const std::string& chatId);
+
+        // Получить список ID участников чата
+        std::vector<std::string> getChatMemberIds(const std::string& chatId);
 
     private:
         std::string connStr_;

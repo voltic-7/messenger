@@ -8,18 +8,19 @@ namespace service {
 
     struct AuthResult {
         std::string token;
-        int userId;
+        std::string userId;
         std::string username;
+        std::string publicKey;
     };
 
     class AuthService {
     private:
-        database::UserRepository& userRepo_; // Используем namespace database
+        database::UserRepository& userRepo_;
 
     public:
         explicit AuthService(database::UserRepository& userRepo);
 
-        std::string registerUser(const std::string& username, const std::string& password, const std::string& publicKey);
+        std::string registerUser(const std::string& username, const std::string& password, const std::string& publicKey, std::string* outUserId = nullptr);
         std::optional<AuthResult> loginUser(const std::string& username, const std::string& password);
     };
 

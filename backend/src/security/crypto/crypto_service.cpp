@@ -55,12 +55,21 @@ bool CryptoService::verifyPassword(const std::string& password, const std::strin
     std::string saltHex = storedHash.substr(0, delimiterPos);
     std::string originalHashHex = storedHash.substr(delimiterPos + 1);
 
+    if (saltHex.length() != 32 || originalHashHex.length() != 64) {
+        return false;
+    }
+
     // Восстанавливаем байты соли из hex
     unsigned char salt[16];
-    for (size_t i = 0; i < 16; ++i) {
-        std::string byteString = saltHex.substr(i * 2, 2);
-        salt[i] = (unsigned char)std::stoi(byteString, nullptr, 16);
+    try {
+        for (size_t i = 0; i < 16; ++i) {
+            std::string byteString = saltHex.substr(i * 2, 2);
+            salt[i] = (unsigned char)std::stoi(byteString, nullptr, 16);
+        }
+    } catch (...) {
+        return false;
     }
+
 
     // Вычисляем хеш от введенного пользователем пароля с той же солью
     unsigned char hash[32];
