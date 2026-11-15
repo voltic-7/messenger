@@ -2,6 +2,7 @@
 
 #include <string>
 #include <optional>
+#include <cstdint>
 #include <pqxx/pqxx>
 
 namespace database {
@@ -25,6 +26,9 @@ namespace database {
 
         // Поиск пользователя по логину (нужно при входе для проверки пароля)
         std::optional<UserRecord> findByUsername(const std::string& username);
+
+        // Поиск пользователя по ID
+        std::optional<UserRecord> findById(int64_t id);
     };
 
 } // namespace database

@@ -64,4 +64,33 @@ std::optional<UserRecord> UserRepository::findByUsername(const std::string& user
     }
 }
 
+std::optional<UserRecord> UserRepository::findById(int64_t id) {
+    try {
+        pqxx::connection C(connectionString_);
+        pqxx::work W(C);
+
+        // Ищем пользователя по ID
+        pqxx::result R = W.exec_params(
+            "SELECT id, username, password_hash, public_key FROM users WHERE id = $1;",
+            id
+        );
+
+        if (R.empty()) {
+            return std::nullopt; // Пользователь не найден
+        }
+
+        auto row = R[0];
+        UserRecord user;
+        user.id = row["id"].as<int>();
+        user.username = row["username"].as<std::string>();
+        user.passwordHash = row["password_hash"].as<std::string>();
+        user.publicKey = row["public_key"].as<std::string>();
+
+        return user;
+    } catch (const std::exception& e) {
+        std::cerr << "Error finding user by id: " << e.what() << std::endl;
+        return std::nullopt;
+    }
+}
+
 } // namespace database
