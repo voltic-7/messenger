@@ -1,0 +1,34 @@
+#pragma once
+
+#include <string>
+#include <vector>
+#include "../../repository/chat/chat_repository.h"
+#include "../../repository/message/message_repository.h"
+
+namespace service {
+
+    class ChatService {
+    public:
+        ChatService(database::ChatRepository& chatRepo, database::MessageRepository& messageRepo);
+
+        // Создание нового чата между пользователями
+        std::string createChat(const std::vector<std::string>& userIds, bool isGroup = false, const std::string& name = "");
+
+        // Сохранение сообщения
+        std::string saveMessage(const std::string& senderId, const std::string& chatId, const std::string& content);
+
+        // Получение истории сообщений чата
+        std::vector<database::MessageModel> getChatHistory(const std::string& chatId, int limit = 50);
+
+        // Получение списка чатов пользователя
+        std::vector<database::ChatRecord> getUserChats(const std::string& userId);
+
+        // Получение ID участников чата
+        std::vector<std::string> getChatMemberIds(const std::string& chatId);
+
+    private:
+        database::ChatRepository& chatRepo_;
+        database::MessageRepository& messageRepo_;
+    };
+
+} // namespace service

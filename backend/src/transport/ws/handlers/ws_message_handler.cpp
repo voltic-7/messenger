@@ -1,0 +1,134 @@
+#include "ws_message_handler.h"
+#include <nlohmann/json.hpp>
+#include "logger/logger.h"
+#include "security/crypto/crypto_service.h"
+
+using json = nlohmann::json;
+
+namespace transport::ws {
+
+    WsMessageHandler::WsMessageHandler(WsConnectionManager& connectionManager,
+                                       database::MessageRepository& messageRepo,
+                                       database::ChatRepository* chatRepo)
+        : connectionManager_(connectionManager), messageRepo_(messageRepo), chatRepo_(chatRepo) {}
+
+    void WsMessageHandler::handleMessage(crow::websocket::connection& conn, const std::string& data, const std::string& senderUserId) {
+        try {
+            auto j = json::parse(data);
+            std::string type = j.value("type", "");
+
+            // 1. Heartbeat: пинг-понг
+            if (type == "ping") {
+                json pong;
+                pong["type"] = "pong";
+                pong["payload"] = json::object();
+                conn.send_text(pong.dump());
+                return;
+            }
+
+            // 2. Авторизация WebSocket соединения по токену
+            if (type == "auth") {
+                auto payload = j.value("payload", json::object());
+                std::string token = payload.value("token", "");
+                std::string uid = security::CryptoService::verifyToken(token);
+                if (!uid.empty()) {
+                    connectionManager_.addConnection(uid, &conn);
+                    LOG_INFO("[WebSocket] Клиент успешно авторизован, userId: {}", uid);
+
+                    json ack;
+                    ack["type"] = "auth_ack";
+                    ack["payload"] = {
+                        {"status", "authenticated"},
+                        {"userId", uid}
+                    };
+                    conn.send_text(ack.dump());
+                } else {
+                    json err;
+                    err["type"] = "error";
+                    err["payload"] = {{"message", "Invalid auth token"}};
+                    conn.send_text(err.dump());
+                }
+                return;
+            }
+
+            // 3. Отметка о прочтении (chat.read или read)
+            if (type == "chat.read" || type == "read") {
+                auto payload = j.contains("payload") ? j["payload"] : j;
+                std::string msgId = payload.value("message_id", payload.value("messageId", ""));
+                std::string chatId = payload.value("chat_id", payload.value("chatId", ""));
+                LOG_INFO("[WebSocket] Сообщение {} в чате {} прочитано пользователем {}", msgId, chatId, senderUserId);
+                return;
+            }
+
+            // 4. Обработка сообщения (поддержка "chat.send_message" из ТЗ и "message" из фронтенда)
+            if (type == "chat.send_message" || type == "message" || type.empty()) {
+                json payload = j;
+                if (j.contains("payload")) {
+                    payload = j["payload"];
+                }
+
+                std::string chatId = payload.value("chat_id", payload.value("chatId", ""));
+                std::string text = payload.value("content", payload.value("encrypted_payload", ""));
+                std::string clientMsgId = payload.value("clientMsgId", "");
+                std::string recipientId = payload.value("to_user_id", payload.value("recipientId", ""));
+
+                std::string effectiveSenderId = (!senderUserId.empty()) ? senderUserId : "";
+                LOG_INFO("[WebSocket] Сообщение от пользователя '{}' в чат '{}': {}", effectiveSenderId, chatId, text);
+
+                // Сохраняем сообщение в базу данных PostgreSQL
+                std::string savedMsgId = "";
+                if (!chatId.empty()) {
+                    savedMsgId = messageRepo_.saveMessage(effectiveSenderId, chatId, text);
+                }
+
+                // Формируем пакет для получателя(ей)
+                json outgoingJson;
+                outgoingJson["type"] = (type == "chat.send_message") ? "chat.new_message" : "message";
+                outgoingJson["payload"] = {
+                    {"id", savedMsgId},
+                    {"message_id", savedMsgId},
+                    {"chatId", chatId},
+                    {"chat_id", chatId},
+                    {"senderId", effectiveSenderId},
+                    {"from_user_id", effectiveSenderId},
+                    {"content", text},
+                    {"isRead", false}
+                };
+
+                // Доставка получателю: либо точечно по recipientId, либо всем участникам чата
+                if (!recipientId.empty()) {
+                    connectionManager_.sendToUser(recipientId, outgoingJson.dump());
+                } else if (chatRepo_ && !chatId.empty()) {
+                    auto members = chatRepo_->getChatMemberIds(chatId);
+                    for (const auto& memberId : members) {
+                        if (memberId != effectiveSenderId) {
+                            connectionManager_.sendToUser(memberId, outgoingJson.dump());
+                        }
+                    }
+                }
+
+                // Отправляем квитанцию доставки (ACK) отправителю
+                json ack;
+                ack["type"] = (type == "chat.send_message") ? "chat.message_ack" : "message_ack";
+                ack["payload"] = {
+                    {"status", "delivered"},
+                    {"chatId", chatId},
+                    {"chat_id", chatId},
+                    {"messageId", savedMsgId},
+                    {"clientMsgId", clientMsgId}
+                };
+                conn.send_text(ack.dump());
+                return;
+            }
+
+        } catch (const std::exception& e) {
+            LOG_ERROR("[WebSocket] Ошибка обработки сообщения: {}", e.what());
+
+            json err;
+            err["type"] = "error";
+            err["error"] = "Invalid message format";
+            conn.send_text(err.dump());
+        }
+    }
+
+} // namespace transport::ws

@@ -1,0 +1,220 @@
+#include "chat_handler.h"
+#include <nlohmann/json.hpp>
+#include "logger/logger.h"
+#include "security/crypto/crypto_service.h"
+
+using json = nlohmann::json;
+
+namespace transport::http {
+
+    namespace {
+        std::string getUserIdFromAuthHeader(const crow::request& req) {
+            std::string authHeader = req.get_header_value("Authorization");
+            if (authHeader.rfind("Bearer ", 0) == 0) {
+                std::string token = authHeader.substr(7);
+                return security::CryptoService::verifyToken(token);
+            }
+            return "";
+        }
+    }
+
+    void ChatHandler::registerRoutes(crow::SimpleApp& app, service::ChatService& chatService) {
+
+        // 1. Получение списка чатов текущего пользователя: GET /api/chats
+        CROW_ROUTE(app, "/api/chats")
+            .methods(crow::HTTPMethod::GET)([&chatService](const crow::request& req) {
+                try {
+                    std::string currentUserId = getUserIdFromAuthHeader(req);
+                    if (currentUserId.empty()) {
+                        crow::response response(crow::status::UNAUTHORIZED, "{\"error\": \"Unauthorized\"}");
+                        response.add_header("Content-Type", "application/json");
+                        response.add_header("Access-Control-Allow-Origin", "*");
+                        return response;
+                    }
+
+                    auto chats = chatService.getUserChats(currentUserId);
+
+                    json res = json::array();
+                    for (const auto& c : chats) {
+                        json item;
+                        item["id"] = c.id;
+                        item["chat_id"] = c.id;
+                        item["isGroup"] = c.isGroup;
+                        item["is_group"] = c.isGroup;
+                        item["name"] = c.name;
+                        item["createdAt"] = c.createdAt;
+                        item["created_at"] = c.createdAt;
+                        item["unreadCount"] = 0;
+
+                        json members = json::array();
+                        for (const auto& m : c.members) {
+                            members.push_back({
+                                {"id", m.userId},
+                                {"userId", m.userId},
+                                {"username", m.username},
+                                {"publicKey", m.publicKey}
+                            });
+                        }
+                        item["members"] = members;
+
+                        if (!c.lastMessageContent.empty()) {
+                            item["lastMessage"] = {
+                                {"content", c.lastMessageContent},
+                                {"createdAt", c.lastMessageCreatedAt}
+                            };
+                        }
+
+                        res.push_back(item);
+                    }
+
+                    crow::response response(res.dump());
+                    response.add_header("Content-Type", "application/json");
+                    response.add_header("Access-Control-Allow-Origin", "*");
+                    return response;
+
+                } catch (const std::exception& e) {
+                    LOG_ERROR("[HTTP] Ошибка получения списка чатов: {}", e.what());
+                    crow::response response(crow::status::INTERNAL_SERVER_ERROR, "{\"error\": \"Internal server error\"}");
+                    response.add_header("Content-Type", "application/json");
+                    response.add_header("Access-Control-Allow-Origin", "*");
+                    return response;
+                }
+            });
+
+        // 2. Создание нового чата: POST /api/chats
+        CROW_ROUTE(app, "/api/chats")
+            .methods(crow::HTTPMethod::POST)([&chatService](const crow::request& req) {
+                try {
+                    auto body = json::parse(req.body);
+                    std::string currentUserId = getUserIdFromAuthHeader(req);
+
+                    std::vector<std::string> userIds;
+                    if (body.contains("user_ids") && body["user_ids"].is_array()) {
+                        for (const auto& val : body["user_ids"]) {
+                            if (val.is_string()) userIds.push_back(val.get<std::string>());
+                            else if (val.is_number()) userIds.push_back(std::to_string(val.get<int64_t>()));
+                        }
+                    } else if (body.contains("memberIds") && body["memberIds"].is_array()) {
+                        for (const auto& val : body["memberIds"]) {
+                            if (val.is_string()) userIds.push_back(val.get<std::string>());
+                            else if (val.is_number()) userIds.push_back(std::to_string(val.get<int64_t>()));
+                        }
+                    }
+
+                    // Если есть текущий авторизованный пользователь, гарантируем его участие
+                    if (!currentUserId.empty()) {
+                        bool found = false;
+                        for (const auto& u : userIds) {
+                            if (u == currentUserId) { found = true; break; }
+                        }
+                        if (!found) userIds.push_back(currentUserId);
+                    }
+
+                    bool isGroup = body.value("isGroup", body.value("is_group", userIds.size() > 2));
+                    std::string name = body.value("name", "");
+
+                    std::string chatId = chatService.createChat(userIds, isGroup, name);
+                    if (chatId.empty()) {
+                        crow::response response(crow::status::INTERNAL_SERVER_ERROR, "{\"error\": \"Failed to create chat in DB\"}");
+                        response.add_header("Content-Type", "application/json");
+                        response.add_header("Access-Control-Allow-Origin", "*");
+                        return response;
+                    }
+
+                    json res;
+                    res["id"] = chatId;
+                    res["chat_id"] = chatId;
+                    res["isGroup"] = isGroup;
+                    res["is_group"] = isGroup;
+                    res["name"] = name;
+                    res["status"] = "success";
+
+                    crow::response response(crow::status::CREATED, res.dump());
+                    response.add_header("Content-Type", "application/json");
+                    response.add_header("Access-Control-Allow-Origin", "*");
+                    return response;
+
+                } catch (const std::exception& e) {
+                    LOG_ERROR("[HTTP] Ошибка создания чата: {}", e.what());
+
+                    json err;
+                    err["error"] = "Invalid request format";
+                    crow::response response(crow::status::BAD_REQUEST, err.dump());
+                    response.add_header("Content-Type", "application/json");
+                    response.add_header("Access-Control-Allow-Origin", "*");
+                    return response;
+                }
+            });
+
+        // 3. Получение истории сообщений чата: GET /api/chats/<string>/messages
+        CROW_ROUTE(app, "/api/chats/<string>/messages")
+            .methods(crow::HTTPMethod::GET)([&chatService](const std::string& chatId) {
+                try {
+                    auto messages = chatService.getChatHistory(chatId);
+
+                    json res = json::array();
+                    for (const auto& msg : messages) {
+                        json m;
+                        m["id"] = msg.id;
+                        m["message_id"] = msg.id;
+                        m["sender_id"] = msg.senderId;
+                        m["senderId"] = msg.senderId;
+                        m["senderUsername"] = msg.senderUsername;
+                        m["chat_id"] = msg.chatId;
+                        m["chatId"] = msg.chatId;
+                        m["content"] = msg.content;
+                        m["created_at"] = msg.createdAt;
+                        m["createdAt"] = msg.createdAt;
+                        m["isRead"] = false;
+                        res.push_back(m);
+                    }
+
+                    crow::response response(res.dump());
+                    response.add_header("Content-Type", "application/json");
+                    response.add_header("Access-Control-Allow-Origin", "*");
+                    return response;
+
+                } catch (const std::exception& e) {
+                    LOG_ERROR("[HTTP] Ошибка получения истории сообщений чата {}: {}", chatId, e.what());
+
+                    json err;
+                    err["error"] = "Internal server error";
+                    crow::response response(crow::status::INTERNAL_SERVER_ERROR, err.dump());
+                    response.add_header("Content-Type", "application/json");
+                    response.add_header("Access-Control-Allow-Origin", "*");
+                    return response;
+                }
+            });
+
+        // 4. Отправка сообщения по HTTP: POST /api/chats/<string>/messages
+        CROW_ROUTE(app, "/api/chats/<string>/messages")
+            .methods(crow::HTTPMethod::POST)([&chatService](const crow::request& req, const std::string& chatId) {
+                try {
+                    auto body = json::parse(req.body);
+                    std::string currentUserId = getUserIdFromAuthHeader(req);
+                    std::string content = body.value("content", body.value("encryptedContent", ""));
+
+                    std::string msgId = chatService.saveMessage(currentUserId, chatId, content);
+
+                    json res;
+                    res["id"] = msgId;
+                    res["chatId"] = chatId;
+                    res["senderId"] = currentUserId;
+                    res["content"] = content;
+                    res["status"] = "sent";
+
+                    crow::response response(crow::status::CREATED, res.dump());
+                    response.add_header("Content-Type", "application/json");
+                    response.add_header("Access-Control-Allow-Origin", "*");
+                    return response;
+                } catch (const std::exception& e) {
+                    LOG_ERROR("[HTTP] Ошибка отправки сообщения в чат {}: {}", chatId, e.what());
+                    crow::response response(crow::status::BAD_REQUEST, "{\"error\": \"Bad request\"}");
+                    response.add_header("Content-Type", "application/json");
+                    response.add_header("Access-Control-Allow-Origin", "*");
+                    return response;
+                }
+            });
+    }
+
+} // namespace transport::http

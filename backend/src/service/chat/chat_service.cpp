@@ -1,0 +1,28 @@
+#include "chat_service.h"
+
+namespace service {
+
+    ChatService::ChatService(database::ChatRepository& chatRepo, database::MessageRepository& messageRepo)
+        : chatRepo_(chatRepo), messageRepo_(messageRepo) {}
+
+    std::string ChatService::createChat(const std::vector<std::string>& userIds, bool isGroup, const std::string& name) {
+        return chatRepo_.createChat(userIds, isGroup, name);
+    }
+
+    std::string ChatService::saveMessage(const std::string& senderId, const std::string& chatId, const std::string& content) {
+        return messageRepo_.saveMessage(senderId, chatId, content);
+    }
+
+    std::vector<database::MessageModel> ChatService::getChatHistory(const std::string& chatId, int limit) {
+        return messageRepo_.getMessagesForChat(chatId, limit);
+    }
+
+    std::vector<database::ChatRecord> ChatService::getUserChats(const std::string& userId) {
+        return chatRepo_.getUserChats(userId);
+    }
+
+    std::vector<std::string> ChatService::getChatMemberIds(const std::string& chatId) {
+        return chatRepo_.getChatMemberIds(chatId);
+    }
+
+} // namespace service

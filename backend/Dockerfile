@@ -1,7 +1,7 @@
 # ==========================================
 # 1. Builder Stage: сборка бинарника C++
 # ==========================================
-FROM ubuntu:26.04 AS builder
+FROM ubuntu:24.04 AS builder
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -32,13 +32,13 @@ RUN cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release \
 # ==========================================
 # 2. Runtime Stage: легковесный образ запуска
 # ==========================================
-FROM ubuntu:26.04
+FROM ubuntu:24.04
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libssl3 \
     libpq5 \
-    libpqxx-7.10 \
-    libfmt10 \
+    libpqxx-dev \
+    libfmt-dev \
     curl \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*

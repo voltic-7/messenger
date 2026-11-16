@@ -1,74 +1,85 @@
-    #include "logger/logger.h"
-    #include "config/config.h"
-    
-    #include <crow.h>
-    #include <nlohmann/json.hpp>
-    
-    #include <string>
-    
-    int main() {
-        // 1. Инициализация конфигурации (.env + переменные окружения)
-        const auto& config = InitConfig(".env");
-    
-        // 2. Настройка уровня логирования из конфигурации
-        init_logger(config.log_level);
-    
-        uint16_t port = config.server.port;
-        LOG_INFO("Запуск Messenger C++ HTTP Server на порту {} (окружение: {})...", port, config.app_env);
-    
-        crow::SimpleApp app;
-    
-        // Главный маршрут
-        CROW_ROUTE(app, "/")([]() {
-            nlohmann::json res;
-            res["status"] = "online";
-            res["service"] = "messenger-backend";
-            res["version"] = "1.0.0";
-    
-            crow::response response(res.dump());
-            response.add_header("Content-Type", "application/json");
-            response.add_header("Access-Control-Allow-Origin", "*");
-            return response;
+#include "logger/logger.h"
+#include "config/config.h"
+#include "security/keys/key_manager.h"
+
+#include "repository/user/user_repository.h"
+#include "repository/chat/chat_repository.h"
+#include "repository/message/message_repository.h"
+
+#include "service/auth/auth_service.h"
+#include "service/chat/chat_service.h"
+
+// Роутеры и менеджеры
+#include "transport/http/router/http_router.h"
+#include "transport/ws/hub/ws_connection_manager.h"
+#include "transport/ws/handlers/ws_message_handler.h"
+#include "transport/ws/router/ws_router.h"
+
+#include <crow.h>
+#include <nlohmann/json.hpp>
+
+int main() {
+    const auto& config = InitConfig(".env");
+    init_logger(config.log_level);
+
+    uint16_t port = config.server.port;
+    LOG_INFO("Запуск Messenger C++ HTTP Server на порту {}...", port);
+
+    security::KeyManager::initializeServerKeys();
+
+    std::string dbConnStr = config.db.get_connection_string();
+
+    // Репозитории
+    database::UserRepository userRepo(dbConnStr);
+    database::ChatRepository chatRepo(dbConnStr);
+    database::MessageRepository messageRepo(dbConnStr);
+
+    // Сервисы
+    service::AuthService authService(userRepo);
+    service::ChatService chatService(chatRepo, messageRepo);
+
+    // WebSocket инфраструктура
+    transport::ws::WsConnectionManager wsManager;
+    transport::ws::WsMessageHandler wsHandler(wsManager, messageRepo, &chatRepo);
+
+    crow::SimpleApp app;
+
+    // --- РЕГИСТРАЦИЯ ВСЕХ HTTP МАРШРУТОВ ЧЕРЕЗ РОУТЕР ---
+    transport::http::HttpRouter::registerRoutes(app, authService, chatService, userRepo);
+
+    // --- РЕГИСТРАЦИЯ WEBSOCKET МАРШРУТОВ ЧЕРЕЗ РОУТЕР ---
+    transport::ws::WsRouter::registerRoutes(app, wsManager, wsHandler);
+
+    // Системные ручки (корень и health-check)
+    CROW_ROUTE(app, "/")([]() {
+        nlohmann::json res;
+        res["status"] = "online";
+        res["service"] = "messenger-backend";
+        crow::response resp(res.dump());
+        resp.add_header("Content-Type", "application/json");
+        resp.add_header("Access-Control-Allow-Origin", "*");
+        return resp;
+    });
+
+    CROW_ROUTE(app, "/health")([]() {
+        nlohmann::json res;
+        res["status"] = "healthy";
+        crow::response resp(res.dump());
+        resp.add_header("Content-Type", "application/json");
+        resp.add_header("Access-Control-Allow-Origin", "*");
+        return resp;
+    });
+
+    // CORS preflight
+    CROW_ROUTE(app, "/<path>")
+        .methods(crow::HTTPMethod::OPTIONS)([](const std::string&) {
+            crow::response resp(204);
+            resp.add_header("Access-Control-Allow-Origin", "*");
+            resp.add_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+            resp.add_header("Access-Control-Allow-Headers", "*");
+            return resp;
         });
-    
-        // Health-check эндпоинт для docker-compose и мониторинга
-        CROW_ROUTE(app, "/health")([]() {
-            nlohmann::json res;
-            res["status"] = "healthy";
-    
-            crow::response response(res.dump());
-            response.add_header("Content-Type", "application/json");
-            response.add_header("Access-Control-Allow-Origin", "*");
-            return response;
-        });
-    
-        // WebSocket маршрут для чата в реальном времени (на том же порту)
-        CROW_WEBSOCKET_ROUTE(app, "/ws")
-            .onopen([&](crow::websocket::connection& conn) {
-                LOG_INFO("[WebSocket] Новое подключение: {}", conn.get_remote_ip());
-            })
-            .onclose([&](crow::websocket::connection& /*conn*/, const std::string& reason, uint16_t status_code) {
-                LOG_WARN("[WebSocket] Клиент отключился (код: {}, причина: {})", status_code, reason);
-            })
-            .onmessage([&](crow::websocket::connection& conn, const std::string& data, bool is_binary) {
-                if (!is_binary) {
-                    LOG_DEBUG("[WebSocket] Получено сообщение: {}", data);
-                    // Эхо-ответ клиенту
-                    conn.send_text(data);
-                }
-            });
 
-        // Обработка preflight CORS запросов
-        CROW_ROUTE(app, "/<path>")
-            .methods(crow::HTTPMethod::OPTIONS)([](const std::string&) {
-                crow::response response(204);
-                response.add_header("Access-Control-Allow-Origin", "*");
-                response.add_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-                response.add_header("Access-Control-Allow-Headers", "*");
-                return response;
-            });
-
-        app.port(port).multithreaded().run();
-
-        return 0;
-    }
+    app.port(port).multithreaded().run();
+    return 0;
+}

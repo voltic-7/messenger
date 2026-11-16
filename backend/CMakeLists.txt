@@ -1,9 +1,10 @@
 cmake_minimum_required(VERSION 3.20)
 project(messenger_backend CXX)
 
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+find_package(Threads REQUIRED)
 find_package(OpenSSL REQUIRED)
 find_package(fmt REQUIRED)
 find_package(nlohmann_json REQUIRED)
@@ -22,10 +23,13 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(Crow)
 
-file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "src/*.cpp")
+file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h"
+)
 
 add_executable(backend_server ${SOURCES})
-target_include_directories(backend_server PRIVATE src)
+target_include_directories(backend_server PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(backend_server PRIVATE
     Crow::Crow
     fmt::fmt
@@ -33,4 +37,5 @@ target_link_libraries(backend_server PRIVATE
     OpenSSL::SSL
     OpenSSL::Crypto
     PkgConfig::PQXX
+    Threads::Threads
 )
