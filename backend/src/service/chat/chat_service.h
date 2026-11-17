@@ -14,6 +14,8 @@ namespace service {
         // Создание нового чата между пользователями
         std::string createChat(const std::vector<std::string>& userIds, bool isGroup = false, const std::string& name = "");
 
+        bool isUserInChat(const std::string& chatId, const std::string& userId);
+
         // Сохранение сообщения
         std::string saveMessage(const std::string& senderId, const std::string& chatId, const std::string& content);
 

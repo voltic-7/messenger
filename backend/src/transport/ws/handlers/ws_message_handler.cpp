@@ -62,6 +62,14 @@ namespace transport::ws {
 
             // 4. Обработка сообщения (поддержка "chat.send_message" из ТЗ и "message" из фронтенда)
             if (type == "chat.send_message" || type == "message" || type.empty()) {
+                if (senderUserId.empty()) {
+                    json err;
+                    err["type"] = "error";
+                    err["payload"] = {{"message", "Unauthorized: please authenticate with valid token first"}};
+                    conn.send_text(err.dump());
+                    return;
+                }
+
                 json payload = j;
                 if (j.contains("payload")) {
                     payload = j["payload"];
@@ -72,14 +80,28 @@ namespace transport::ws {
                 std::string clientMsgId = payload.value("clientMsgId", "");
                 std::string recipientId = payload.value("to_user_id", payload.value("recipientId", ""));
 
-                std::string effectiveSenderId = (!senderUserId.empty()) ? senderUserId : "";
-                LOG_INFO("[WebSocket] Сообщение от пользователя '{}' в чат '{}': {}", effectiveSenderId, chatId, text);
+                if (chatId.empty()) {
+                    json err;
+                    err["type"] = "error";
+                    err["payload"] = {{"message", "Missing chat_id parameter"}};
+                    conn.send_text(err.dump());
+                    return;
+                }
+
+                if (chatRepo_ && !chatRepo_->isMember(chatId, senderUserId)) {
+                    LOG_WARN("[WebSocket] Отказ в доступе: пользователь {} не является участником чата {}", senderUserId, chatId);
+                    json err;
+                    err["type"] = "error";
+                    err["payload"] = {{"message", "Forbidden: you are not a member of this chat"}};
+                    conn.send_text(err.dump());
+                    return;
+                }
+
+                std::string effectiveSenderId = senderUserId;
+                LOG_INFO("[WebSocket] Сообщение от пользователя '{}' в чат '{}'", effectiveSenderId, chatId);
 
                 // Сохраняем сообщение в базу данных PostgreSQL
-                std::string savedMsgId = "";
-                if (!chatId.empty()) {
-                    savedMsgId = messageRepo_.saveMessage(effectiveSenderId, chatId, text);
-                }
+                std::string savedMsgId = messageRepo_.saveMessage(effectiveSenderId, chatId, text);
 
                 // Формируем пакет для получателя(ей)
                 json outgoingJson;

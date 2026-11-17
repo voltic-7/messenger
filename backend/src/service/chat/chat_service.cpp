@@ -9,6 +9,11 @@ namespace service {
         return chatRepo_.createChat(userIds, isGroup, name);
     }
 
+    bool ChatService::isUserInChat(const std::string& chatId, const std::string& userId) {
+        if (chatId.empty() || userId.empty()) return false;
+        return chatRepo_.isMember(chatId, userId);
+    }
+
     std::string ChatService::saveMessage(const std::string& senderId, const std::string& chatId, const std::string& content) {
         return messageRepo_.saveMessage(senderId, chatId, content);
     }

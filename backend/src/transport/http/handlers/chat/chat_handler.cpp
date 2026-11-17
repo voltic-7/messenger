@@ -148,8 +148,23 @@ namespace transport::http {
 
         // 3. Получение истории сообщений чата: GET /api/chats/<string>/messages
         CROW_ROUTE(app, "/api/chats/<string>/messages")
-            .methods(crow::HTTPMethod::GET)([&chatService](const std::string& chatId) {
+            .methods(crow::HTTPMethod::GET)([&chatService](const crow::request& req, const std::string& chatId) {
                 try {
+                    std::string currentUserId = getUserIdFromAuthHeader(req);
+                    if (currentUserId.empty()) {
+                        crow::response response(crow::status::UNAUTHORIZED, "{\"error\": \"Unauthorized\"}");
+                        response.add_header("Content-Type", "application/json");
+                        response.add_header("Access-Control-Allow-Origin", "*");
+                        return response;
+                    }
+
+                    if (!chatService.isUserInChat(chatId, currentUserId)) {
+                        crow::response response(crow::status::FORBIDDEN, "{\"error\": \"Forbidden: not a chat member\"}");
+                        response.add_header("Content-Type", "application/json");
+                        response.add_header("Access-Control-Allow-Origin", "*");
+                        return response;
+                    }
+
                     auto messages = chatService.getChatHistory(chatId);
 
                     json res = json::array();
@@ -190,8 +205,22 @@ namespace transport::http {
         CROW_ROUTE(app, "/api/chats/<string>/messages")
             .methods(crow::HTTPMethod::POST)([&chatService](const crow::request& req, const std::string& chatId) {
                 try {
-                    auto body = json::parse(req.body);
                     std::string currentUserId = getUserIdFromAuthHeader(req);
+                    if (currentUserId.empty()) {
+                        crow::response response(crow::status::UNAUTHORIZED, "{\"error\": \"Unauthorized\"}");
+                        response.add_header("Content-Type", "application/json");
+                        response.add_header("Access-Control-Allow-Origin", "*");
+                        return response;
+                    }
+
+                    if (!chatService.isUserInChat(chatId, currentUserId)) {
+                        crow::response response(crow::status::FORBIDDEN, "{\"error\": \"Forbidden: not a chat member\"}");
+                        response.add_header("Content-Type", "application/json");
+                        response.add_header("Access-Control-Allow-Origin", "*");
+                        return response;
+                    }
+
+                    auto body = json::parse(req.body);
                     std::string content = body.value("content", body.value("encryptedContent", ""));
 
                     std::string msgId = chatService.saveMessage(currentUserId, chatId, content);

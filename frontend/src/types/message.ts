@@ -5,6 +5,7 @@ export interface EncryptedPayload {
   senderKeyFingerprint?: string;
   wrappedKey?: string;
   senderWrappedKey?: string;
+  recipientKeys?: Record<string, string>;
 }
 
 export type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed';

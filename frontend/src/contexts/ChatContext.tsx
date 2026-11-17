@@ -110,6 +110,47 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         }
 
+        if (targetChat.isGroup && !isSaved) {
+          const ephemeralAes = await CryptoService.generateAesKey();
+          const aesSerialized = await CryptoService.encryptAesGcm(
+            ephemeralAes,
+            plaintext,
+            keysData?.keyFingerprint
+          );
+          const aesPayload: EncryptedPayload = JSON.parse(aesSerialized);
+          const recipientKeys: Record<string, string> = {};
+
+          for (const member of targetChat.members) {
+            let pubKeyPem: string | null | undefined = member.publicKey;
+            if (!pubKeyPem && member.id) {
+              pubKeyPem = await api.getUserPublicKey(member.id);
+            }
+            if (pubKeyPem) {
+              try {
+                const memberPubKey = await CryptoService.importPublicKeyPem(pubKeyPem);
+                recipientKeys[member.id] = await CryptoService.encryptSessionKeyWithRsa(ephemeralAes, memberPubKey);
+              } catch (e) {
+                console.warn(`Failed to wrap AES key for member ${member.id}:`, e);
+              }
+            }
+          }
+
+          if (user?.id && keysData?.publicKeyPem && !recipientKeys[user.id]) {
+            try {
+              const senderPubKey = await CryptoService.importPublicKeyPem(keysData.publicKeyPem);
+              recipientKeys[user.id] = await CryptoService.encryptSessionKeyWithRsa(ephemeralAes, senderPubKey);
+            } catch (e) {
+              console.warn('Failed to wrap AES key for sender:', e);
+            }
+          }
+
+          const fullPayload: EncryptedPayload = {
+            ...aesPayload,
+            recipientKeys,
+          };
+          return JSON.stringify(fullPayload);
+        }
+
         // 2. Saved Messages / Group Chats / Fallback Symmetric Encryption
         if (sessionAesKey) {
           return await CryptoService.encryptAesGcm(sessionAesKey, plaintext, keysData?.keyFingerprint);
@@ -145,6 +186,19 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return rawContent;
       }
 
+      if (payload.recipientKeys && user?.id && keysData?.privateKeyPem) {
+        const myWrappedKey = payload.recipientKeys[user.id];
+        if (myWrappedKey) {
+          try {
+            const privKey = await CryptoService.importPrivateKeyPem(keysData.privateKeyPem);
+            const unwrappedAes = await CryptoService.decryptSessionKeyWithRsa(myWrappedKey, privKey);
+            return await CryptoService.decryptAesGcm(unwrappedAes, rawContent);
+          } catch (rsaErr) {
+            console.warn('Group RSA unwrapping failed:', rsaErr);
+          }
+        }
+      }
+
       // 1. If hybrid payload with wrappedKey / senderWrappedKey and user has privateKey
       if ((payload.wrappedKey || payload.senderWrappedKey) && keysData?.privateKeyPem) {
         try {
@@ -178,7 +232,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ? '[Зашифрованное E2EE сообщение]'
         : rawContent;
     },
-    [keysData?.privateKeyPem, sessionAesKey]
+    [user?.id, keysData?.privateKeyPem, sessionAesKey]
   );
 
   // ==================== CHAT INITIALIZATION & HELPERS ====================
