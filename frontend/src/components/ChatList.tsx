@@ -47,7 +47,10 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
 
   // New Group state
   const [groupName, setGroupName] = useState('');
-  const [selectedGroupMembers, setSelectedGroupMembers] = useState<string[]>([]);
+  const [groupUserSearchQuery, setGroupUserSearchQuery] = useState('');
+  const [availableGroupUsers, setAvailableGroupUsers] = useState<User[]>([]);
+  const [isLoadingGroupUsers, setIsLoadingGroupUsers] = useState(false);
+  const [selectedGroupUsers, setSelectedGroupUsers] = useState<User[]>([]);
 
   // Search users for direct chat
   const handleUserSearch = async (query: string) => {
@@ -79,14 +82,47 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
     }
   };
 
+  const loadGroupUsers = async (query: string = '') => {
+    setIsLoadingGroupUsers(true);
+    try {
+      const users = await api.searchUsers(query);
+      setAvailableGroupUsers(users.filter((u) => u.id !== user?.id));
+    } catch (err) {
+      console.error('Failed to search users for group:', err);
+    } finally {
+      setIsLoadingGroupUsers(false);
+    }
+  };
+
+  const handleOpenNewGroupModal = () => {
+    setShowFabMenu(false);
+    setShowNewGroupModal(true);
+    setGroupName('');
+    setGroupUserSearchQuery('');
+    setSelectedGroupUsers([]);
+    loadGroupUsers('');
+  };
+
+  const toggleGroupUserSelection = (targetUser: User) => {
+    setSelectedGroupUsers((prev) => {
+      const exists = prev.some((u) => u.id === targetUser.id);
+      if (exists) {
+        return prev.filter((u) => u.id !== targetUser.id);
+      } else {
+        return [...prev, targetUser];
+      }
+    });
+  };
+
   const handleCreateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!groupName.trim()) return;
+    if (!groupName.trim() || selectedGroupUsers.length === 0) return;
     try {
-      await createGroupChat(groupName.trim(), selectedGroupMembers);
+      await createGroupChat(groupName.trim(), selectedGroupUsers.map((u) => u.id));
       setShowNewGroupModal(false);
       setGroupName('');
-      setSelectedGroupMembers([]);
+      setSelectedGroupUsers([]);
+      setGroupUserSearchQuery('');
       onChatSelected?.();
     } catch (err) {
       console.error('Failed to create group:', err);
@@ -177,10 +213,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
               <span>Новый диалог</span>
             </button>
             <button
-              onClick={() => {
-                setShowFabMenu(false);
-                setShowNewGroupModal(true);
-              }}
+              onClick={handleOpenNewGroupModal}
               className="w-full px-3.5 py-2.5 text-left text-sm text-[#f5f5f5] hover:bg-[#17212b] flex items-center gap-2.5 transition-colors cursor-pointer"
             >
               <Users className="w-4 h-4 text-[#4fae6a]" />
@@ -269,7 +302,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
               <Button
                 variant="primary"
                 onClick={handleCreateGroup}
-                disabled={!groupName.trim()}
+                disabled={!groupName.trim() || selectedGroupUsers.length === 0}
               >
                 Создать
               </Button>
@@ -283,7 +316,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
               </label>
               <input
                 type="text"
-                placeholder="Например: C++ Developers"
+                placeholder="Например: Рабочая группа"
                 value={groupName}
                 onChange={(e) => setGroupName(e.target.value)}
                 autoFocus
@@ -291,45 +324,82 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
               />
             </div>
 
-            <div>
-              <label className="text-xs font-medium text-[#708499] block mb-2">
+            {/* Selected members chips */}
+            {selectedGroupUsers.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-[#708499]">
+                    Выбрано участников: {selectedGroupUsers.length}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto py-0.5">
+                  {selectedGroupUsers.map((u) => (
+                    <span
+                      key={u.id}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#2b5278] text-white text-xs font-medium"
+                    >
+                      <span>@{u.username}</span>
+                      <button
+                        type="button"
+                        onClick={() => toggleGroupUserSelection(u)}
+                        className="hover:text-red-300 transition-colors cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Search users input */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[#708499] block">
                 Добавить участников:
               </label>
-              <div className="space-y-1.5 max-h-48 overflow-y-auto">
-                {['alex_sec', 'elena_crypto', 'dmitry_dev', 'anna_qa'].map((uname) => {
-                  const isChecked = selectedGroupMembers.includes(uname);
-                  const colors = getAvatarColors(uname);
+              <div className="relative">
+                <Search className="w-4 h-4 text-[#708499] absolute left-3 top-3 pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder="Поиск участников по логину..."
+                  value={groupUserSearchQuery}
+                  onChange={(e) => {
+                    setGroupUserSearchQuery(e.target.value);
+                    loadGroupUsers(e.target.value);
+                  }}
+                  className="w-full pl-9 pr-3 py-2 bg-[#242f3d] border border-[#101921] rounded-xl text-sm text-white placeholder-[#708499] focus:outline-none focus:border-[#3390ec]"
+                />
+              </div>
+            </div>
+
+            {/* Real registered users list from PostgreSQL */}
+            <div className="space-y-1 max-h-48 overflow-y-auto">
+              {isLoadingGroupUsers ? (
+                <div className="text-center py-6 text-xs text-[#708499]">Поиск пользователей...</div>
+              ) : availableGroupUsers.length > 0 ? (
+                availableGroupUsers.map((u) => {
+                  const isChecked = selectedGroupUsers.some((sel) => sel.id === u.id);
+                  const colors = getAvatarColors(u.username);
                   return (
-                    <label
-                      key={uname}
+                    <div
+                      key={u.id}
+                      onClick={() => toggleGroupUserSelection(u)}
                       className={`flex items-center justify-between p-2.5 rounded-xl cursor-pointer transition-all border ${
                         isChecked
                           ? 'bg-[#202b36] border-[#3390ec]/40'
                           : 'hover:bg-[#202b36]/60 border-transparent'
                       }`}
                     >
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
                         <div
-                          className={`w-8 h-8 rounded-full bg-gradient-to-br ${colors.from} ${colors.to} flex items-center justify-center text-white text-[11px] font-semibold shadow-xs`}
+                          className={`w-9 h-9 rounded-full bg-gradient-to-br ${colors.from} ${colors.to} flex items-center justify-center text-white text-[12px] font-semibold shrink-0 shadow-xs`}
                         >
-                          {getInitials(uname)}
+                          {getInitials(u.username)}
                         </div>
-                        <span className="text-sm text-[#f5f5f5] font-medium">@{uname}</span>
+                        <p className="text-sm text-[#f5f5f5] font-medium truncate">@{u.username}</p>
                       </div>
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={() => {
-                          if (isChecked) {
-                            setSelectedGroupMembers(selectedGroupMembers.filter((m) => m !== uname));
-                          } else {
-                            setSelectedGroupMembers([...selectedGroupMembers, uname]);
-                          }
-                        }}
-                        className="sr-only"
-                      />
                       <div
-                        className={`w-5 h-5 rounded-md flex items-center justify-center transition-all ${
+                        className={`w-5 h-5 rounded-md flex items-center justify-center transition-all shrink-0 ${
                           isChecked
                             ? 'bg-[#3390ec] text-white shadow-sm ring-2 ring-[#3390ec]/30'
                             : 'border border-[#455768] bg-[#17212b]'
@@ -337,10 +407,14 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
                       >
                         {isChecked && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
                       </div>
-                    </label>
+                    </div>
                   );
-                })}
-              </div>
+                })
+              ) : (
+                <div className="text-center py-6 text-xs text-[#708499]">
+                  {groupUserSearchQuery ? 'Пользователи не найдены' : 'Нет доступных пользователей'}
+                </div>
+              )}
             </div>
           </div>
         </Modal>

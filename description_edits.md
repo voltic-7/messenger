@@ -32,6 +32,7 @@
    - [5.7. Realtime & WebSocket: Устранение задержки первых сообщений, дублирования в БД и оповещение о создании диалога](#57-realtime--websocket-устранение-задержки-первых-сообщений-дублирования-в-бд-и-оповещение-о-создании-диалога)
    - [5.8. WebSocket Session & Delivery: Устранение устаревшей сессии сокета и 4-секундный тайм-аут с fallback на HTTP](#58-websocket-session--delivery-устранение-устаревшей-сессии-сокета-и-4-секундный-тайм-аут-с-fallback-на-http)
    - [5.9. Chat Visibility & Deduplication: Сокрытие диалога до отправки первого сообщения](#59-chat-visibility--deduplication-сокрытие-диалога-до-отправки-первого-сообщения)
+   - [5.10. Group Chats & Mock Data Cleanup: Реальные участники групп и удаление моковых данных](#510-group-chats--mock-data-cleanup-реальные-участники-групп-и-удаление-моковых-данных)
 6. [Сводная таблица всех измененных файлов](#сводная-таблица-всех-измененных-файлов)
 7. [Инструкции по сборке и запуску тестов](#инструкции-по-сборке-и-запуску-тестов)
 
@@ -500,6 +501,30 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
   3. В `frontend/src/contexts/ChatContext.tsx`:
      - В мемоизированном селекторе `filteredChats` добавлена фильтрация: отображаются системный диалог «Избранное», групповые чаты, текущий активный диалог (`activeChatId === c.id`, пока отправитель набирает текст), а все прочие личные диалоги отображаются только при наличии `c.lastMessage?.content`. При переходе отправителя в другой чат без отправки сообщения пустой диалог автоматически скрывается из боковой панели.
 
+### 5.10. Group Chats & Mock Data Cleanup: Реальные участники групп и удаление моковых данных
+- **Цель:** Исключить использование фиктивных моковых пользователей (`alex_sec`, `elena_crypto` и др.) в интерфейсе создания групп, реализовать полноценный поиск и множественный выбор зарегистрированных пользователей из PostgreSQL, отображать состав участников в настройках чата и очистить кодовую базу от искусственных плейсхолдеров.
+- **Затронутые файлы:**
+  - `frontend/src/components/ChatList.tsx`
+  - `frontend/src/components/ChatWindow.tsx`
+  - `frontend/src/components/auth/LoginForm.tsx`
+  - `frontend/src/components/auth/RegisterForm.tsx`
+  - `api/openapi/openapi.yaml`
+- **Реализация:**
+  1. В `frontend/src/components/ChatList.tsx`:
+     - Полностью удален статичный массив `['alex_sec', 'elena_crypto', 'dmitry_dev', 'anna_qa']`.
+     - Внедрена динамическая подгрузка зарегистрированных пользователей из базы данных через `api.searchUsers` при открытии модального окна создания группы.
+     - Добавлено поле поиска участников по логину `groupUserSearchQuery` с динамической фильтрацией.
+     - Реализован блок выбранных участников (чипсы `@username ✕` с общим счетчиком).
+     - Добавлен список реальных пользователей с аватарами, инициалами и кастомными Telegram-чекбоксами с возможностью выбора кликом по строке.
+     - В `createGroupChat` передаются реальные UUID выбранных пользователей (`selectedGroupUsers.map(u => u.id)`).
+     - Плейсхолдер названия группы заменен на нейтральный `Например: Рабочая группа`.
+  2. В `frontend/src/components/ChatWindow.tsx`:
+     - В модальное окно настроек чата добавлена секция «Участники группы» с отображением реальных аватаров, логинов всех членов группы и бейджа `вы` для текущего пользователя.
+  3. В формах авторизации (`LoginForm.tsx`, `RegisterForm.tsx`):
+     - Заменены моковые плейсхолдеры (`alex_sec`, `cipher_agent`) на нейтральные `Введите имя пользователя` и `Придумайте имя пользователя`.
+  4. В `api/openapi/openapi.yaml`:
+     - Очищены примеры данных: `example: alex_sec` заменено на `example: username`.
+
 ## 6. Сводная таблица всех измененных файлов
 
 | Файл | Компонент | Фаза | Тип изменения | Описание |
@@ -521,7 +546,7 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
 | `backend/src/repository/connection_pool.h`, `.cpp` | Backend / Repo | Фаза 2 | Новый | Потокобезопасный пул соединений PostgreSQL с RAII-дескрипторами `ConnectionHandle`. |
 | `backend/src/main.cpp` | Backend / Main | Фазы 2, 4 | Модификация | Подключение `ConnectionPool`, healthcheck БД, конфигурируемый CORS, передача `wsManager` в `HttpRouter`. |
 | `backend/src/config/config.h`, `.cpp` | Backend / Config | Фаза 4 | Модификация | Поддержка переменной `CORS_ALLOWED_ORIGINS` и оптимизация логирования при наличии системных переменных. |
-| `api/openapi/openapi.yaml` | API / Docs | Фаза 4 | Модификация | 100% актуализация схемы OpenAPI 3.0 со всеми новыми маршрутами и DTO. |
+| `api/openapi/openapi.yaml` | API / Docs | Фазы 4, 5 | Модификация | Актуализация OpenAPI 3.0 и очистка примеров от моковых данных. |
 | `.env.example` | DevOps / Config | Фаза 4 | Модификация | Добавлены `FRONTEND_SSL_PORT` и `CORS_ALLOWED_ORIGINS`. |
 | `scripts/prod_check.sh` | DevOps / Scripts | Фаза 4 | Новый | Bash-скрипт проверки состояния контейнеров, БД и доступности портов. |
 | `scripts/prod_check.ps1` | DevOps / Scripts | Фаза 4 | Новый | PowerShell-скрипт проверки состояния контейнеров, БД и доступности портов. |
@@ -531,13 +556,13 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
 | `frontend/src/types/api.ts` | Frontend / Types | Фазы 3, 4 | Модификация | Поле `encryptedPrivateKey`, сокет-типы `chat.created`, `chat.read`, `chat.message_read` и др. |
 | `frontend/src/types/message.ts` | Frontend / Types | Фаза 1 | Модификация | Добавлено поле `recipientKeys?: Record<string, string>` в `EncryptedPayload`. |
 | `frontend/src/services/api.ts` | Frontend / API | Фазы 2, 3, 4 | Модификация | Поддержка `encryptedPrivateKey`, пагинация, метод `markChatAsRead`, полное удаление mock-режима. |
-| `frontend/src/components/auth/LoginForm.tsx` | Frontend / UI | Фаза 4 | Модификация | Локализация ошибок (401) на русский язык и удаление блока демо-аккаунтов. |
-| `frontend/src/components/auth/RegisterForm.tsx` | Frontend / UI | Фаза 4 | Модификация | Локализация ошибок (409) на русский язык. |
+| `frontend/src/components/auth/LoginForm.tsx` | Frontend / UI | Фазы 4, 5 | Модификация | Локализация ошибок (401), удаление демо-аккаунтов и моковых плейсхолдеров. |
+| `frontend/src/components/auth/RegisterForm.tsx` | Frontend / UI | Фазы 4, 5 | Модификация | Локализация ошибок (409) и удаление моковых плейсхолдеров. |
 | `frontend/src/services/websocket.ts` | Frontend / WS | Фазы 4, 5 | Модификация | Auth Gate (`auth_ack`), буферизация очереди, переподключение при смене токена, метод `isReady()`. |
 | `frontend/src/contexts/AuthContext.tsx` | Frontend / Context | Фазы 3, 5 | Модификация | Шифрование ключа при регистрации, восстановление при логине, явный `wsClient.disconnect()` при смене пользователя. |
 | `frontend/src/contexts/ChatContext.tsx` | Frontend / Context | Фазы 1, 3, 4, 5 | Модификация | Envelope E2EE, 4с ACK safety timeout, авто-синхронизация `refreshChats`, сокрытие пустых диалогов в `filteredChats`. |
 | `frontend/src/components/chat/ChatListItem.tsx` | Frontend / UI | Фаза 4 | Модификация | Защищенный доступ `chat.members || []` при поиске собеседника. |
-| `frontend/src/components/ChatWindow.tsx` | Frontend / UI | Фаза 4 | Модификация | Защищенный доступ `activeChat.members || []` для предотвращения размонтирования компонента. |
+| `frontend/src/components/ChatWindow.tsx` | Frontend / UI | Фазы 4, 5 | Модификация | Защищенный доступ к `members`, отображение списка участников группы в настройках чата. |
 | `frontend/src/components/ErrorBoundary.tsx` | Frontend / UI | Фаза 4 | Новый | Telegram-styled перехватчик фатальных ошибок React-дерева с кнопкой восстановления. |
 | `frontend/src/App.tsx` | Frontend / Core | Фаза 4 | Модификация | Подключение `ErrorBoundary` на верхнем уровне приложения. |
 | `frontend/src/components/chat/MessageBubble.tsx` | Frontend / UI | Фаза 3 | Модификация | Отображение двух зеленых галочек (`CheckCheck`) для прочитанных сообщений. |

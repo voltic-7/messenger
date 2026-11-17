@@ -55,7 +55,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, onSwitchToRegis
 
       <Input
         label="Имя пользователя"
-        placeholder="Например: alex_sec"
+        placeholder="Введите имя пользователя"
         value={username}
         onChange={(e) => setUsername(e.target.value)}
         error={errors.username}

@@ -455,7 +455,7 @@ components:
           type: string
           minLength: 3
           maxLength: 50
-          example: alex_sec
+          example: username
         password:
           type: string
           minLength: 6
@@ -477,7 +477,7 @@ components:
       properties:
         username:
           type: string
-          example: alex_sec
+          example: username
         password:
           type: string
           example: myStrongPassword123
@@ -494,7 +494,7 @@ components:
           example: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
         username:
           type: string
-          example: alex_sec
+          example: username
         publicKey:
           type: string
           nullable: true
@@ -545,7 +545,7 @@ components:
         name:
           type: string
           nullable: true
-          example: alex_sec
+          example: direct_chat
         createdAt:
           type: string
           format: date-time
@@ -608,7 +608,7 @@ components:
         senderUsername:
           type: string
           nullable: true
-          example: alex_sec
+          example: username
         content:
           type: string
           description: Открытый текст или зашифрованный payload (JSON string c AES-GCM)

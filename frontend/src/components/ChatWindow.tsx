@@ -308,6 +308,44 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
                 </button>
               </div>
             </div>
+
+            {/* Group Members List */}
+            {activeChat.isGroup && (
+              <div className="p-3.5 bg-[#242f3d] rounded-xl border border-[#101921] space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-medium text-[#f5f5f5]">Участники группы</p>
+                  <span className="text-[11px] text-[#708499]">
+                    {members.length} {members.length === 1 ? 'участник' : members.length < 5 ? 'участника' : 'участников'}
+                  </span>
+                </div>
+                <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                  {members.map((m) => {
+                    const isMe = m.id === user?.id;
+                    const colors = getAvatarColors(m.username);
+                    return (
+                      <div
+                        key={m.id}
+                        className="flex items-center justify-between py-1.5 px-2 rounded-lg hover:bg-[#17212b]/60 transition-colors"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className={`w-7 h-7 rounded-full bg-gradient-to-br ${colors.from} ${colors.to} flex items-center justify-center text-white text-[11px] font-semibold shrink-0 shadow-xs`}
+                          >
+                            {getInitials(m.username)}
+                          </div>
+                          <span className="text-sm text-[#f5f5f5] font-medium truncate">@{m.username}</span>
+                        </div>
+                        {isMe && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#3390ec]/20 text-[#3390ec] font-medium shrink-0">
+                            вы
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         </Modal>
       )}

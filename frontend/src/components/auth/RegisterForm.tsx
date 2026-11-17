@@ -70,7 +70,7 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess, onSwitchT
 
       <Input
         label="Имя пользователя"
-        placeholder="Придумайте логин (например, cipher_agent)"
+        placeholder="Придумайте имя пользователя"
         value={username}
         onChange={(e) => setUsername(e.target.value)}
         error={errors.username}
