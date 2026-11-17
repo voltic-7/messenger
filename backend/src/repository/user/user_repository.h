@@ -15,6 +15,7 @@ namespace database {
         std::string username;
         std::string passwordHash;
         std::string publicKey;
+        std::string encryptedPrivateKey;
         std::string createdAt;
     };
 
@@ -27,7 +28,7 @@ namespace database {
         explicit UserRepository(std::string connStr);
 
         // Регистрация нового пользователя (сохранение хеша пароля и ключа, опционально возвращает id)
-        bool createUser(const std::string& username, const std::string& passwordHash, const std::string& publicKey, std::string* outUserId = nullptr);
+        bool createUser(const std::string& username, const std::string& passwordHash, const std::string& publicKey, const std::string& encryptedPrivateKey = "", std::string* outUserId = nullptr);
 
         // Поиск пользователя по логину (нужно при входе для проверки пароля)
         std::optional<UserRecord> findByUsername(const std::string& username);

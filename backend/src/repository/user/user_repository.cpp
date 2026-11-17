@@ -9,7 +9,7 @@ UserRepository::UserRepository(ConnectionPool& pool)
 UserRepository::UserRepository(std::string connStr)
     : pool_(std::make_shared<ConnectionPool>(std::move(connStr), 5)) {}
 
-bool UserRepository::createUser(const std::string& username, const std::string& passwordHash, const std::string& publicKey, std::string* outUserId) {
+bool UserRepository::createUser(const std::string& username, const std::string& passwordHash, const std::string& publicKey, const std::string& encryptedPrivateKey, std::string* outUserId) {
     try {
         auto connHandle = pool_->acquire();
         if (!connHandle->is_open()) {
@@ -20,8 +20,8 @@ bool UserRepository::createUser(const std::string& username, const std::string& 
         pqxx::work W(*connHandle);
 
         pqxx::result R = W.exec_params(
-            "INSERT INTO users (username, password_hash, public_key) VALUES ($1, $2, $3) RETURNING id::text;",
-            username, passwordHash, publicKey
+            "INSERT INTO users (username, password_hash, public_key, encrypted_private_key) VALUES ($1, $2, $3, $4) RETURNING id::text;",
+            username, passwordHash, publicKey, encryptedPrivateKey
         );
 
         W.commit();
@@ -42,7 +42,7 @@ std::optional<UserRecord> UserRepository::findByUsername(const std::string& user
         pqxx::work W(*connHandle);
 
         pqxx::result R = W.exec_params(
-            "SELECT id::text, username, password_hash, public_key, created_at::text FROM users WHERE username = $1;",
+            "SELECT id::text, username, password_hash, public_key, encrypted_private_key, created_at::text FROM users WHERE username = $1;",
             username
         );
 
@@ -56,6 +56,7 @@ std::optional<UserRecord> UserRepository::findByUsername(const std::string& user
         user.username = row["username"].as<std::string>();
         user.passwordHash = row["password_hash"].as<std::string>();
         user.publicKey = row["public_key"].is_null() ? "" : row["public_key"].as<std::string>();
+        user.encryptedPrivateKey = row["encrypted_private_key"].is_null() ? "" : row["encrypted_private_key"].as<std::string>();
         user.createdAt = row["created_at"].is_null() ? "" : row["created_at"].as<std::string>();
 
         return user;
@@ -71,7 +72,7 @@ std::optional<UserRecord> UserRepository::findById(const std::string& id) {
         pqxx::work W(*connHandle);
 
         pqxx::result R = W.exec_params(
-            "SELECT id::text, username, password_hash, public_key, created_at::text FROM users WHERE id::text = $1;",
+            "SELECT id::text, username, password_hash, public_key, encrypted_private_key, created_at::text FROM users WHERE id::text = $1;",
             id
         );
 
@@ -85,6 +86,7 @@ std::optional<UserRecord> UserRepository::findById(const std::string& id) {
         user.username = row["username"].as<std::string>();
         user.passwordHash = row["password_hash"].as<std::string>();
         user.publicKey = row["public_key"].is_null() ? "" : row["public_key"].as<std::string>();
+        user.encryptedPrivateKey = row["encrypted_private_key"].is_null() ? "" : row["encrypted_private_key"].as<std::string>();
         user.createdAt = row["created_at"].is_null() ? "" : row["created_at"].as<std::string>();
 
         return user;
@@ -102,10 +104,10 @@ std::vector<UserRecord> UserRepository::searchUsers(const std::string& query) {
 
         pqxx::result R;
         if (query.empty()) {
-            R = W.exec("SELECT id::text, username, password_hash, public_key, created_at::text FROM users ORDER BY created_at DESC LIMIT 50;");
+            R = W.exec("SELECT id::text, username, password_hash, public_key, encrypted_private_key, created_at::text FROM users ORDER BY created_at DESC LIMIT 50;");
         } else {
             R = W.exec_params(
-                "SELECT id::text, username, password_hash, public_key, created_at::text FROM users WHERE username ILIKE $1 ORDER BY username ASC LIMIT 50;",
+                "SELECT id::text, username, password_hash, public_key, encrypted_private_key, created_at::text FROM users WHERE username ILIKE $1 ORDER BY username ASC LIMIT 50;",
                 "%" + query + "%"
             );
         }
@@ -116,6 +118,7 @@ std::vector<UserRecord> UserRepository::searchUsers(const std::string& query) {
             u.username = row["username"].as<std::string>();
             u.passwordHash = row["password_hash"].as<std::string>();
             u.publicKey = row["public_key"].is_null() ? "" : row["public_key"].as<std::string>();
+            u.encryptedPrivateKey = row["encrypted_private_key"].is_null() ? "" : row["encrypted_private_key"].as<std::string>();
             u.createdAt = row["created_at"].is_null() ? "" : row["created_at"].as<std::string>();
             users.push_back(u);
         }

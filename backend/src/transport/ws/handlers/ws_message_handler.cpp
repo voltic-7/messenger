@@ -53,10 +53,47 @@ namespace transport::ws {
 
             // 3. Отметка о прочтении (chat.read или read)
             if (type == "chat.read" || type == "read") {
+                if (senderUserId.empty()) {
+                    return;
+                }
+
                 auto payload = j.contains("payload") ? j["payload"] : j;
                 std::string msgId = payload.value("message_id", payload.value("messageId", ""));
                 std::string chatId = payload.value("chat_id", payload.value("chatId", ""));
-                LOG_INFO("[WebSocket] Сообщение {} в чате {} прочитано пользователем {}", msgId, chatId, senderUserId);
+
+                if (!chatId.empty()) {
+                    auto readPairs = messageRepo_.markMessagesAsRead(chatId, senderUserId, msgId);
+                    LOG_INFO("[WebSocket] Сообщений прочитано в чате {}: {}", chatId, readPairs.size());
+
+                    for (const auto& pair : readPairs) {
+                        const std::string& readMsgId = pair.first;
+                        const std::string& originalSenderId = pair.second;
+                        if (!originalSenderId.empty()) {
+                            json readNotice;
+                            readNotice["type"] = "chat.message_read";
+                            readNotice["payload"] = {
+                                {"chatId", chatId},
+                                {"chat_id", chatId},
+                                {"messageId", readMsgId},
+                                {"message_id", readMsgId},
+                                {"readerId", senderUserId},
+                                {"reader_id", senderUserId}
+                            };
+                            connectionManager_.sendToUser(originalSenderId, readNotice.dump());
+                        }
+                    }
+
+                    json ack;
+                    ack["type"] = "chat.read_ack";
+                    ack["payload"] = {
+                        {"chatId", chatId},
+                        {"chat_id", chatId},
+                        {"messageId", msgId},
+                        {"message_id", msgId},
+                        {"markedCount", readPairs.size()}
+                    };
+                    conn.send_text(ack.dump());
+                }
                 return;
             }
 

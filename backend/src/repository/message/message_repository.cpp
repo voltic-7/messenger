@@ -49,7 +49,7 @@ namespace database {
                 std::string query =
                     "SELECT * FROM ("
                     "  SELECT m.id::text, m.sender_id::text, COALESCE(u.username, 'Удаленный автор') AS username, "
-                    "         m.chat_id::text, m.content, m.created_at::text "
+                    "         m.chat_id::text, m.content, m.created_at::text, COALESCE(m.is_read, FALSE) AS is_read "
                     "  FROM messages m "
                     "  LEFT JOIN users u ON m.sender_id = u.id "
                     "  WHERE m.chat_id::text = $1 "
@@ -62,7 +62,7 @@ namespace database {
                 std::string query =
                     "SELECT * FROM ("
                     "  SELECT m.id::text, m.sender_id::text, COALESCE(u.username, 'Удаленный автор') AS username, "
-                    "         m.chat_id::text, m.content, m.created_at::text "
+                    "         m.chat_id::text, m.content, m.created_at::text, COALESCE(m.is_read, FALSE) AS is_read "
                     "  FROM messages m "
                     "  LEFT JOIN users u ON m.sender_id = u.id "
                     "  WHERE m.chat_id::text = $1 AND m.created_at < $3::timestamptz "
@@ -81,12 +81,71 @@ namespace database {
                 msg.chatId = row["chat_id"].as<std::string>();
                 msg.content = row["content"].is_null() ? "" : row["content"].as<std::string>();
                 msg.createdAt = row["created_at"].is_null() ? "" : row["created_at"].as<std::string>();
+                msg.isRead = row["is_read"].is_null() ? false : row["is_read"].as<bool>();
                 messages.push_back(msg);
             }
         } catch (const std::exception& e) {
             LOG_ERROR("[DB] Ошибка получения сообщений из БД: {}", e.what());
         }
         return messages;
+    }
+
+    std::vector<std::pair<std::string, std::string>> MessageRepository::markMessagesAsRead(
+        const std::string& chatId,
+        const std::string& readerUserId,
+        const std::string& messageId) {
+        std::vector<std::pair<std::string, std::string>> updated;
+        try {
+            auto connHandle = pool_->acquire();
+            pqxx::work txn(*connHandle);
+
+            pqxx::result res;
+            if (!messageId.empty()) {
+                if (readerUserId.empty()) {
+                    res = txn.exec_params(
+                        "UPDATE messages SET is_read = TRUE "
+                        "WHERE chat_id = $1::uuid AND id = $2::uuid AND is_read = FALSE "
+                        "RETURNING id::text, COALESCE(sender_id::text, '');",
+                        chatId, messageId
+                    );
+                } else {
+                    res = txn.exec_params(
+                        "UPDATE messages SET is_read = TRUE "
+                        "WHERE chat_id = $1::uuid AND id = $2::uuid AND is_read = FALSE "
+                        "  AND (sender_id != $3::uuid OR sender_id IS NULL) "
+                        "RETURNING id::text, COALESCE(sender_id::text, '');",
+                        chatId, messageId, readerUserId
+                    );
+                }
+            } else {
+                if (readerUserId.empty()) {
+                    res = txn.exec_params(
+                        "UPDATE messages SET is_read = TRUE "
+                        "WHERE chat_id = $1::uuid AND is_read = FALSE "
+                        "RETURNING id::text, COALESCE(sender_id::text, '');",
+                        chatId
+                    );
+                } else {
+                    res = txn.exec_params(
+                        "UPDATE messages SET is_read = TRUE "
+                        "WHERE chat_id = $1::uuid AND is_read = FALSE "
+                        "  AND (sender_id != $2::uuid OR sender_id IS NULL) "
+                        "RETURNING id::text, COALESCE(sender_id::text, '');",
+                        chatId, readerUserId
+                    );
+                }
+            }
+
+            txn.commit();
+            for (auto row : res) {
+                std::string mId = row["id"].as<std::string>();
+                std::string sId = row["sender_id"].as<std::string>();
+                updated.emplace_back(mId, sId);
+            }
+        } catch (const std::exception& e) {
+            LOG_ERROR("[DB] Ошибка обновления статуса прочтения сообщений: {}", e.what());
+        }
+        return updated;
     }
 
 } // namespace database

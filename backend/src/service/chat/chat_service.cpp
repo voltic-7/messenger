@@ -22,6 +22,10 @@ namespace service {
         return messageRepo_.getMessagesForChat(chatId, limit, beforeTimestamp);
     }
 
+    std::vector<std::pair<std::string, std::string>> ChatService::markMessagesAsRead(const std::string& chatId, const std::string& readerUserId, const std::string& messageId) {
+        return messageRepo_.markMessagesAsRead(chatId, readerUserId, messageId);
+    }
+
     std::vector<database::ChatRecord> ChatService::getUserChats(const std::string& userId) {
         return chatRepo_.getUserChats(userId);
     }

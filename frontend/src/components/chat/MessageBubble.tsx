@@ -37,7 +37,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
         </button>
       );
     }
-    if (message.status === 'read' || message.status === 'delivered') {
+    if (message.status === 'read' || message.isRead) {
       return <CheckCheck className="w-3.5 h-3.5 text-[#4fae6a]" />;
     }
     return <Check className="w-3.5 h-3.5 text-[#6c98c6]" />;

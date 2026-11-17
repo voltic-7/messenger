@@ -336,6 +336,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setChats((prev) =>
             prev.map((c) => (c.id === activeChatId ? { ...c, unreadCount: 0 } : c))
           );
+
+          // Mark incoming unread messages as read
+          const hasUnread = processed.some((m) => !m.isOutgoing && !m.isRead);
+          if (hasUnread) {
+            wsClient.send('chat.read' as any, { chatId: activeChatId, chat_id: activeChatId });
+            api.markChatAsRead(activeChatId).catch(() => {});
+          }
         }
       } catch (err) {
         console.error('Failed to fetch messages for chat:', activeChatId, err);
@@ -356,18 +363,19 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     if (!user) return;
 
-    // Incoming message
-    const unsubMsg = wsClient.on<Message>('message', async (incoming) => {
+    const handleIncomingMessage = async (incoming: any) => {
       const isOutgoing = incoming.senderId === user.id || incoming.senderUsername === user.username;
       const rawContent = incoming.content || incoming.encryptedContent || '';
       const decryptedContent = await decryptMessageContent(rawContent);
+      const isCurrentChat = incoming.chatId === activeChatId;
 
       const enrichedMsg: Message = {
         ...incoming,
         content: decryptedContent,
         encryptedContent: rawContent,
         isOutgoing,
-        status: 'read',
+        isRead: isCurrentChat || incoming.isRead || false,
+        status: (isCurrentChat || incoming.isRead) ? 'read' : (isOutgoing ? 'sent' : 'delivered'),
       };
 
       setMessagesMap((prev) => {
@@ -385,7 +393,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setChats((prev) =>
         prev.map((c) => {
           if (c.id === incoming.chatId) {
-            const isCurrentChat = c.id === activeChatId;
             return {
               ...c,
               lastMessage: enrichedMsg,
@@ -396,13 +403,86 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         })
       );
 
-      if (!isOutgoing && incoming.chatId === activeChatId) {
+      if (!isOutgoing && isCurrentChat) {
         playNotificationSound();
+        wsClient.send('chat.read' as any, { chatId: incoming.chatId, messageId: incoming.id });
+        api.markChatAsRead(incoming.chatId, incoming.id).catch(() => {});
       }
-    });
+    };
+
+    const unsubMsg = wsClient.on<Message>('message', handleIncomingMessage);
+    const unsubNewMsg = wsClient.on<Message>('chat.new_message' as any, handleIncomingMessage);
+
+    const handleMessageAck = (ack: any) => {
+      if (!ack || !ack.chatId) return;
+      setMessagesMap((prev) => {
+        const list = prev[ack.chatId];
+        if (!list) return prev;
+        return {
+          ...prev,
+          [ack.chatId]: list.map((m) => {
+            if ((ack.clientMsgId && m.id === ack.clientMsgId) || (ack.messageId && m.id === ack.messageId)) {
+              return {
+                ...m,
+                id: ack.messageId || m.id,
+                status: m.status === 'read' ? 'read' : 'delivered',
+              };
+            }
+            return m;
+          }),
+        };
+      });
+    };
+    const unsubAck1 = wsClient.on('message_ack', handleMessageAck);
+    const unsubAck2 = wsClient.on('chat.message_ack' as any, handleMessageAck);
+
+    const handleReadReceipt = (readPayload: any) => {
+      if (!readPayload) return;
+      const chatId = readPayload.chatId || readPayload.chat_id;
+      const messageId = readPayload.messageId || readPayload.message_id;
+      if (!chatId) return;
+
+      setMessagesMap((prev) => {
+        const list = prev[chatId];
+        if (!list) return prev;
+        return {
+          ...prev,
+          [chatId]: list.map((m) => {
+            if (!messageId || m.id === messageId || m.isOutgoing) {
+              return { ...m, isRead: true, status: 'read' };
+            }
+            return m;
+          }),
+        };
+      });
+
+      setChats((prev) =>
+        prev.map((c) => {
+          if (c.id === chatId && c.lastMessage && c.lastMessage.isOutgoing) {
+            return {
+              ...c,
+              lastMessage: {
+                ...c.lastMessage,
+                isRead: true,
+                status: 'read',
+              },
+            };
+          }
+          return c;
+        })
+      );
+    };
+
+    const unsubRead1 = wsClient.on('chat.message_read' as any, handleReadReceipt);
+    const unsubRead2 = wsClient.on('read', handleReadReceipt);
 
     return () => {
       unsubMsg();
+      unsubNewMsg();
+      unsubAck1();
+      unsubAck2();
+      unsubRead1();
+      unsubRead2();
     };
   }, [user, activeChatId, decryptMessageContent]);
 

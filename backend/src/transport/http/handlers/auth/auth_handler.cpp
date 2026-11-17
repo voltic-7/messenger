@@ -33,9 +33,10 @@ void AuthHandler::registerRoutes(crow::SimpleApp& app, service::AuthService& aut
             std::string username = body.at("username").get<std::string>();
             std::string password = body.at("password").get<std::string>();
             std::string publicKey = body.value("public_key", body.value("publicKey", ""));
+            std::string encryptedPrivateKey = body.value("encrypted_private_key", body.value("encryptedPrivateKey", ""));
 
             std::string registeredUserId = "";
-            std::string error = authService.registerUser(username, password, publicKey, &registeredUserId);
+            std::string error = authService.registerUser(username, password, publicKey, encryptedPrivateKey, &registeredUserId);
             if (!error.empty()) {
                 json errJson;
                 errJson["error"] = error;
@@ -56,11 +57,14 @@ void AuthHandler::registerRoutes(crow::SimpleApp& app, service::AuthService& aut
                 response["user"] = {
                     {"id", authResultOpt->userId},
                     {"username", authResultOpt->username},
-                    {"publicKey", publicKey}
+                    {"publicKey", publicKey},
+                    {"encryptedPrivateKey", authResultOpt->encryptedPrivateKey}
                 };
                 response["user_id"] = authResultOpt->userId;
                 response["username"] = authResultOpt->username;
                 response["serverPublicKey"] = security::KeyManager::getServerPublicKey();
+                response["encryptedPrivateKey"] = authResultOpt->encryptedPrivateKey;
+                response["encrypted_private_key"] = authResultOpt->encryptedPrivateKey;
             }
 
             crow::response resp(201, response.dump());
@@ -98,11 +102,14 @@ void AuthHandler::registerRoutes(crow::SimpleApp& app, service::AuthService& aut
             response["user"] = {
                 {"id", authResultOpt->userId},
                 {"username", authResultOpt->username},
-                {"publicKey", authResultOpt->publicKey}
+                {"publicKey", authResultOpt->publicKey},
+                {"encryptedPrivateKey", authResultOpt->encryptedPrivateKey}
             };
             response["user_id"] = authResultOpt->userId;
             response["username"] = authResultOpt->username;
             response["serverPublicKey"] = security::KeyManager::getServerPublicKey();
+            response["encryptedPrivateKey"] = authResultOpt->encryptedPrivateKey;
+            response["encrypted_private_key"] = authResultOpt->encryptedPrivateKey;
 
             crow::response resp(200, response.dump());
             resp.add_header("Content-Type", "application/json");
@@ -147,8 +154,11 @@ void AuthHandler::registerRoutes(crow::SimpleApp& app, service::AuthService& aut
         res["user"] = {
             {"id", userOpt->id},
             {"username", userOpt->username},
-            {"publicKey", userOpt->publicKey}
+            {"publicKey", userOpt->publicKey},
+            {"encryptedPrivateKey", userOpt->encryptedPrivateKey}
         };
+        res["encryptedPrivateKey"] = userOpt->encryptedPrivateKey;
+        res["encrypted_private_key"] = userOpt->encryptedPrivateKey;
 
         crow::response resp(200, res.dump());
         resp.add_header("Content-Type", "application/json");

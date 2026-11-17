@@ -97,8 +97,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = async (credentials: UserCredentials) => {
     setIsLoading(true);
     try {
-      await initCryptoForUser(credentials.username);
       const res = await api.login(credentials);
+
+      const storedKeys = localStorage.getItem(`messenger_keys_${credentials.username}`);
+      const encKey = res.user?.encryptedPrivateKey || res.encryptedPrivateKey;
+      if (!storedKeys && encKey) {
+        try {
+          const decryptedPrivKeyPem = await CryptoService.decryptPrivateKey(encKey, credentials.password);
+          const pubKeyPem = res.user?.publicKey || '';
+          const fingerprint = pubKeyPem ? await CryptoService.computeFingerprint(pubKeyPem) : '';
+          const restoredKeys: KeyPairData = {
+            publicKeyPem: pubKeyPem,
+            privateKeyPem: decryptedPrivKeyPem,
+            keyFingerprint: fingerprint,
+          };
+          localStorage.setItem(`messenger_keys_${credentials.username}`, JSON.stringify(restoredKeys));
+          setKeysData(restoredKeys);
+        } catch (decErr) {
+          console.error('Failed to decrypt and restore private key:', decErr);
+        }
+      }
+
+      await initCryptoForUser(credentials.username);
 
       setUser(res.user);
       setToken(res.token);
@@ -114,12 +134,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       // Generate keys first so public key can be attached to registration
       const generated = await CryptoService.generateUserKeys();
+      const encryptedPrivateKey = await CryptoService.encryptPrivateKey(
+        generated.data.privateKeyPem,
+        credentials.password
+      );
       localStorage.setItem(`messenger_keys_${credentials.username}`, JSON.stringify(generated.data));
       setKeysData(generated.data);
 
       const res = await api.register({
         ...credentials,
         publicKey: generated.data.publicKeyPem,
+        encryptedPrivateKey,
       });
 
       setUser(res.user);

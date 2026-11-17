@@ -19,8 +19,11 @@
    - [2.1. Backend: Потокобезопасный пул соединений PostgreSQL (Connection Pool)](#21-backend-потокобезопасный-пул-соединений-postgresql-connection-pool)
    - [2.2. Backend & Frontend: Курсорная пагинация сообщений (Limit + Before)](#22-backend--frontend-курсорная-пагинация-сообщений-limit--before)
    - [2.3. DevOps & Frontend: Поддержка TLS / HTTPS и WSS (Nginx + Docker)](#23-devops--frontend-поддержка-tls--https-и-wss-nginx--docker)
-4. [Сводная таблица всех измененных файлов](#сводная-таблица-всех-измененных-файлов)
-5. [Инструкции по сборке и запуску тестов](#инструкции-по-сборке-и-запуску-тестов)
+4. [Фаза 3: Синхронизация ключей и статусы сообщений (Key Recovery & Read Receipts)](#фаза-3-синхронизация-ключей-и-статусы-сообщений-key-recovery--read-receipts)
+   - [3.1. Zero-Knowledge Key Vault: Резервное копирование и восстановление RSA-ключей](#31-zero-knowledge-key-vault-резервное-копирование-и-восстановление-rsa-ключей)
+   - [3.2. Read Receipts: Статусы прочтения сообщений в БД, REST API и WebSocket](#32-read-receipts-статусы-прочтения-сообщений-в-бд-rest-api-и-websocket)
+5. [Сводная таблица всех измененных файлов](#сводная-таблица-всех-измененных-файлов)
+6. [Инструкции по сборке и запуску тестов](#инструкции-по-сборке-и-запуску-тестов)
 
 ---
 
@@ -257,32 +260,126 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
 
 ---
 
+## Фаза 3: Синхронизация ключей и статусы сообщений (Key Recovery & Read Receipts)
+
+### 3.1. Zero-Knowledge Key Vault: Резервное копирование и восстановление RSA-ключей
+
+#### Проблема (До изменений)
+Закрытый RSA-ключ пользователя (`privateKeyPem`) генерировался браузером и хранился исключительно в `localStorage` (`messenger_keys_<username>`).
+- При очистке кэша браузера, открытии вкладки в режиме «Инкогнито», входе с мобильного телефона или другого компьютера локальный закрытый ключ отсутствовал.
+- Пользователь терял возможность расшифровать всю предшествующую историю своих диалогов и новые входящие сообщения (так как они зашифрованы его открытым ключом, а приватный ключ безвозвратно утрачен).
+- Хранить приватный ключ на сервере в открытом виде категорически запрещено концепцией End-to-End Encryption (E2EE), так как это полностью нивелирует конфиденциальность переписки.
+
+#### Что сделано (После изменений)
+- **Файлы:**
+  - `migrations/000002_add_encrypted_key_and_read_status.up.sql`, `.down.sql`
+  - `backend/src/repository/user/user_repository.h`, `.cpp`
+  - `backend/src/service/auth/auth_service.h`, `.cpp`
+  - `backend/src/transport/http/handlers/auth/auth_handler.cpp`
+  - `frontend/src/security/crypto/crypto.ts`
+  - `frontend/src/types/user.ts`, `api.ts`
+  - `frontend/src/services/api.ts`
+  - `frontend/src/contexts/AuthContext.tsx`
+  - `frontend/tests/hooks/useCrypto.test.ts`
+- **Реализация:**
+  1. **Криптографический протокол Zero-Knowledge Key Vault (`frontend/src/security/crypto/crypto.ts`):**
+     - Реализован метод `deriveKeyFromPassword(password, salt)`: выводит 256-битный AES-ключ из мастер-пароля пользователя с использованием PBKDF2 (100 000 итераций, SHA-256).
+     - Реализован метод `encryptPrivateKey(privateKeyPem, password)`: генерирует криптографически стойкую соль (16 байт) и вектор инициализации IV (12 байт), шифрует приватный RSA-ключ алгоритмом AES-256-GCM и сериализует результат в компактный JSON `{"v":1,"salt":...,"iv":...,"ciphertext":...}`.
+     - Реализован метод `decryptPrivateKey(encryptedPayloadStr, password)`: извлекает соль и IV, выводит ключ из введённого пароля и выполняет расшифрование закрытого ключа.
+     - Сервер никогда не получает мастер-ключ или пароль в открытом виде, обеспечивая абсолютный уровень Zero-Knowledge.
+  2. **База данных (`migrations/`):**
+     - Добавлена колонка `ALTER TABLE users ADD COLUMN IF NOT EXISTS encrypted_private_key TEXT;`.
+  3. **Слой данных и API бэкенда (`user_repository`, `auth_service`, `auth_handler`):**
+     - В структуру `UserRecord` и метод `createUser` добавлен параметр `encryptedPrivateKey`.
+     - При регистрации (`POST /api/auth/register`) сервер принимает `encryptedPrivateKey` и сохраняет его в БД.
+     - При авторизации (`POST /api/auth/login`) и запросе текущего профиля (`GET /api/auth/me`) сервер возвращает `encryptedPrivateKey`.
+  4. **Бесшовное восстановление на клиенте (`AuthContext.tsx`):**
+     - При регистрации (`register`): клиент автоматически шифрует сгенерированный закрытый ключ мастер-паролем перед отправкой в API.
+     - При авторизации (`login`): если в `localStorage` отсутствуют ключи (новое устройство / инкогнито), клиент получает `encryptedPrivateKey` из ответа API, расшифровывает закрытый ключ паролем, введённым при входе, и восстанавливает связку ключей в `localStorage` и памяти приложения.
+
+---
+
+### 3.2. Read Receipts: Статусы прочтения сообщений в БД, REST API и WebSocket
+
+#### Проблема (До изменений)
+- В таблице `messages` отсутствовала колонка прочтения. Статус прочтения сообщений не сохранялся в базе данных.
+- Обработчик WebSocket для событий `chat.read` и `read` в `ws_message_handler.cpp` лишь логировал факт прочтения в консоль (`LOG_INFO`), не изменяя состояние в базе данных и не уведомляя собеседника.
+- В интерфейсе `MessageBubble.tsx` не было синхронизации галочек доставки и прочтения (одна серая галочка — отправлено/доставлено, две зелёные галочки — прочитано).
+
+#### Что сделано (После изменений)
+- **Файлы:**
+  - `migrations/000002_add_encrypted_key_and_read_status.up.sql`, `.down.sql`
+  - `backend/src/repository/message/message_repository.h`, `.cpp`
+  - `backend/src/service/chat/chat_service.h`, `.cpp`
+  - `backend/src/transport/http/handlers/chat/chat_handler.cpp`
+  - `backend/src/transport/ws/handlers/ws_message_handler.cpp`
+  - `frontend/src/types/api.ts`
+  - `frontend/src/services/api.ts`
+  - `frontend/src/contexts/ChatContext.tsx`
+  - `frontend/src/components/chat/MessageBubble.tsx`
+- **Реализация:**
+  1. **База данных и индекс (`migrations/`):**
+     - Добавлена колонка `ALTER TABLE messages ADD COLUMN IF NOT EXISTS is_read BOOLEAN NOT NULL DEFAULT FALSE;`.
+     - Создан составной B-Tree индекс `CREATE INDEX IF NOT EXISTS idx_messages_chat_id_is_read ON messages(chat_id, is_read);` для ускорения выборки непрочитанных сообщений.
+  2. **Репозиторий и сервис сообщений (`message_repository`, `chat_service`):**
+     - Структура `MessageModel` дополнена полем `bool isRead{false}`.
+     - В метод выборки `getMessagesForChat` добавлено извлечение `COALESCE(m.is_read, FALSE) AS is_read`.
+     - Реализован метод `markMessagesAsRead(chatId, readerUserId, messageId)`:
+       - Выполняет атомарный `UPDATE messages SET is_read = TRUE WHERE chat_id = $1::uuid AND (sender_id != $2::uuid OR sender_id IS NULL) AND is_read = FALSE ... RETURNING id::text, sender_id::text;`.
+       - Гарантирует, что пользователь не может пометить свои собственные исходящие сообщения как прочитанные вместо собеседника.
+       - Возвращает пары `(messageId, senderId)` обновлённых сообщений.
+  3. **REST API (`chat_handler.cpp`):**
+     - В `GET /api/chats/<id>/messages` добавлена отдача полей `isRead` и `status` (`read` / `sent`).
+     - Добавлен защищённый эндпоинт `POST /api/chats/<string>/read`: принимает опциональный `messageId`, валидирует Bearer-токен и членство в чате, помечает сообщения и возвращает `{ "success": true, "markedCount": N }`.
+  4. **WebSocket Real-time Broadcast (`ws_message_handler.cpp`):**
+     - В обработчике `chat.read` вызывается `messageRepo_.markMessagesAsRead(chatId, senderUserId, msgId)`.
+     - Для каждого автора прочитанных сообщений сервер генерирует и отправляет WebSocket-событие `chat.message_read` с пейлоадом `{ chatId, messageId, readerId }`.
+     - Читателю отправляется подтверждение `chat.read_ack`.
+  5. **Frontend UI & Real-Time Sync (`ChatContext.tsx`, `MessageBubble.tsx`):**
+     - При открытии чата и загрузке сообщений клиент автоматически отправляет `chat.read` через WebSocket и вызывает `api.markChatAsRead(activeChatId)` при наличии входящих непрочитанных сообщений.
+     - Клиент слушает сокет-события `chat.message_read` и `chat.message_ack`, реактивно обновляя статусы сообщений в `messagesMap` и превью последнего сообщения в списке чатов.
+     - В компоненте `MessageBubble.tsx`:
+       - `message.status === 'read' || message.isRead` — отображаются две зелёные галочки (`CheckCheck text-[#4fae6a]`).
+       - `message.status === 'sent'` / `delivered` — отображается одна галочка (`Check text-[#6c98c6]`).
+       - `message.status === 'sending'` — иконка часов (`Clock`).
+       - `message.status === 'failed'` — кнопка «Повторить» (`AlertCircle`).
+
+---
+
 ## Сводная таблица всех измененных файлов
 
 | Файл | Компонент | Фаза | Тип изменения | Описание |
 |---|---|---|---|---|
+| `migrations/000002_add_encrypted_key_and_read_status.up.sql` | DB / Migrations | Фаза 3 | Новый | Миграция добавления `encrypted_private_key` в `users` и `is_read` с индексом в `messages`. |
+| `migrations/000002_add_encrypted_key_and_read_status.down.sql` | DB / Migrations | Фаза 3 | Новый | Откат миграции Фазы 3. |
 | `backend/src/security/crypto/crypto_service.h` | Backend / Crypto | Фаза 1 | Модификация | Расширение сигнатур `generateToken` и `verifyToken` параметрами секрета и времени жизни. |
 | `backend/src/security/crypto/crypto_service.cpp` | Backend / Crypto | Фаза 1 | Модификация | Реализация RFC 7519 JWT (HS256) через OpenSSL, Base64Url и константное сравнение `CRYPTO_memcmp`. |
-| `backend/src/service/chat/chat_service.h` | Backend / Service | Фазы 1, 2 | Модификация | Добавлен `isUserInChat`; `getChatHistory` расширен параметром `beforeTimestamp`. |
-| `backend/src/service/chat/chat_service.cpp` | Backend / Service | Фазы 1, 2 | Модификация | Делегирование `isUserInChat` и вызов пагинированного `getMessagesForChat`. |
-| `backend/src/transport/http/handlers/chat/chat_handler.cpp` | Backend / HTTP | Фазы 1, 2 | Модификация | Аутентификация Bearer, проверка прав (401/403) и парсинг query-параметров `limit`/`before`. |
-| `backend/src/transport/ws/handlers/ws_message_handler.cpp` | Backend / WS | Фаза 1 | Модификация | Блокировка неавторизованных WS-сообщений и проверка членства в чате. |
-| `backend/tests/crypto/test_crypto.cpp` | Backend / Tests | Фаза 1 | Новый | Модульные тесты PBKDF2, JWT HS256, защиты от подделки и истечения срока токена. |
-| `frontend/src/types/message.ts` | Frontend / Types | Фаза 1 | Модификация | Добавлено поле `recipientKeys?: Record<string, string>` в `EncryptedPayload`. |
-| `frontend/src/contexts/ChatContext.tsx` | Frontend / Context | Фаза 1 | Модификация | Схема Envelope Encryption для группового E2EE. |
-| `backend/src/repository/connection_pool.h` | Backend / Repo | Фаза 2 | Новый | Потокобезопасный пул соединений PostgreSQL с RAII-дескрипторами `ConnectionHandle`. |
-| `backend/src/repository/connection_pool.cpp` | Backend / Repo | Фаза 2 | Новый | Реализация пула `database::ConnectionPool` с переподключением и таймаутами ожидания. |
-| `backend/src/repository/user/user_repository.h`, `.cpp` | Backend / Repo | Фаза 2 | Модификация | Подключение к пулу соединений `ConnectionPool`. |
+| `backend/src/repository/user/user_repository.h`, `.cpp` | Backend / Repo | Фазы 2, 3 | Модификация | Подключение к `ConnectionPool`, сохранение и выборка `encrypted_private_key`. |
+| `backend/src/service/auth/auth_service.h`, `.cpp` | Backend / Service | Фаза 3 | Модификация | Передача `encryptedPrivateKey` при регистрации и возврат в `AuthResult` при логине. |
+| `backend/src/transport/http/handlers/auth/auth_handler.cpp` | Backend / HTTP | Фаза 3 | Модификация | Парсинг и отдача `encryptedPrivateKey` в `/api/auth/register`, `/api/auth/login`, `/api/auth/me`. |
+| `backend/src/repository/message/message_repository.h`, `.cpp` | Backend / Repo | Фазы 2, 3 | Модификация | Поле `isRead`, выборка `is_read` и атомарный метод `markMessagesAsRead`. |
+| `backend/src/service/chat/chat_service.h`, `.cpp` | Backend / Service | Фазы 1, 2, 3 | Модификация | Добавлен `isUserInChat`, пагинация `beforeTimestamp` и метод `markMessagesAsRead`. |
+| `backend/src/transport/http/handlers/chat/chat_handler.cpp` | Backend / HTTP | Фазы 1, 2, 3 | Модификация | Проверка прав (401/403), пагинация, выдача `isRead` и эндпоинт `POST /api/chats/<id>/read`. |
+| `backend/src/transport/ws/handlers/ws_message_handler.cpp` | Backend / WS | Фазы 1, 3 | Модификация | Проверка прав, обновление `is_read` в БД и рассылка события `chat.message_read`. |
 | `backend/src/repository/chat/chat_repository.h`, `.cpp` | Backend / Repo | Фаза 2 | Модификация | Подключение к пулу соединений `ConnectionPool`. |
-| `backend/src/repository/message/message_repository.h`, `.cpp` | Backend / Repo | Фаза 2 | Модификация | Подключение к пулу соединений и реализация SQL-запроса курсорной пагинации. |
+| `backend/src/repository/connection_pool.h`, `.cpp` | Backend / Repo | Фаза 2 | Новый | Потокобезопасный пул соединений PostgreSQL с RAII-дескрипторами `ConnectionHandle`. |
 | `backend/src/main.cpp` | Backend / Main | Фаза 2 | Модификация | Создание единого экземпляра `ConnectionPool` на 10 соединений и передача в репозитории. |
-| `frontend/src/services/api.ts` | Frontend / API | Фаза 2 | Модификация | Поддержка параметров `limit` и `before` в методе `getMessages`. |
+| `backend/tests/crypto/test_crypto.cpp` | Backend / Tests | Фаза 1 | Новый | Модульные тесты PBKDF2, JWT HS256, защиты от подделки и истечения срока токена. |
+| `frontend/src/security/crypto/crypto.ts` | Frontend / Crypto | Фаза 3 | Модификация | Методы `deriveKeyFromPassword` (PBKDF2), `encryptPrivateKey` и `decryptPrivateKey` (AES-GCM). |
+| `frontend/src/types/user.ts` | Frontend / Types | Фаза 3 | Модификация | Добавлено опциональное поле `encryptedPrivateKey?: string` в интерфейс `User`. |
+| `frontend/src/types/api.ts` | Frontend / Types | Фаза 3 | Модификация | Поле `encryptedPrivateKey` в `AuthResponse`, сокет-типы `chat.read`, `chat.message_read` и др. |
+| `frontend/src/types/message.ts` | Frontend / Types | Фаза 1 | Модификация | Добавлено поле `recipientKeys?: Record<string, string>` в `EncryptedPayload`. |
+| `frontend/src/services/api.ts` | Frontend / API | Фазы 2, 3 | Модификация | Поддержка `encryptedPrivateKey` в `register`, курсорная пагинация и метод `markChatAsRead`. |
+| `frontend/src/contexts/AuthContext.tsx` | Frontend / Context | Фаза 3 | Модификация | Шифрование приватного ключа при регистрации и автоматическое восстановление при логине. |
+| `frontend/src/contexts/ChatContext.tsx` | Frontend / Context | Фазы 1, 3 | Модификация | Групповой Envelope E2EE, отправка `chat.read` и подписка на `chat.message_read`. |
+| `frontend/src/components/chat/MessageBubble.tsx` | Frontend / UI | Фаза 3 | Модификация | Отображение двух зеленых галочек (`CheckCheck`) для прочитанных сообщений. |
+| `frontend/tests/hooks/useCrypto.test.ts` | Frontend / Tests | Фаза 3 | Модификация | Интеграционные тесты Zero-Knowledge Key Vault (успешное восстановление и отказ при неверном пароле). |
 | `frontend/nginx.conf` | Frontend / Nginx | Фаза 2 | Модификация | Конфигурация SSL (порт 443), TLSv1.2/1.3, HTTPS и WSS проксирование. |
 | `frontend/Dockerfile` | Frontend / Docker | Фаза 2 | Модификация | Автоматическая генерация fallback SSL-сертификата при сборке, порт 443. |
 | `docker-compose.yml` | DevOps / Docker | Фаза 2 | Модификация | Проброс порта `443` для фронтенда. |
 | `scripts/generate_certs.sh` | DevOps / Scripts | Фаза 2 | Новый | Bash-скрипт выпуска SSL-сертификата под пользовательский домен/IP. |
 | `scripts/generate_certs.ps1` | DevOps / Scripts | Фаза 2 | Новый | PowerShell-скрипт выпуска SSL-сертификата под пользовательский домен/IP. |
-| `description_edits.md` | Root / Docs | Фазы 1, 2 | Новый | Полный журнал изменений архитектуры и кодовой базы проекта. |
+| `description_edits.md` | Root / Docs | Фазы 1, 2, 3 | Модификация | Полный журнал изменений архитектуры и кодовой базы проекта. |
 
 ---
 

@@ -7,7 +7,7 @@ namespace service {
     AuthService::AuthService(database::UserRepository& userRepo)
         : userRepo_(userRepo) {}
 
-    std::string AuthService::registerUser(const std::string& username, const std::string& password, const std::string& publicKey, std::string* outUserId) {
+    std::string AuthService::registerUser(const std::string& username, const std::string& password, const std::string& publicKey, const std::string& encryptedPrivateKey, std::string* outUserId) {
         // 1. Если публичный RSA-ключ передан, проверяем его валидность
         if (!publicKey.empty() && !security::KeyManager::validateUserPublicKey(publicKey)) {
             return "Invalid RSA public key";
@@ -17,7 +17,7 @@ namespace service {
         std::string passwordHash = security::CryptoService::hashPassword(password);
 
         // 3. Сохраняем нового пользователя в PostgreSQL через репозиторий
-        if (!userRepo_.createUser(username, passwordHash, publicKey, outUserId)) {
+        if (!userRepo_.createUser(username, passwordHash, publicKey, encryptedPrivateKey, outUserId)) {
             return "Username already exists or database error";
         }
 
@@ -42,6 +42,7 @@ namespace service {
         result.userId = userOpt->id;
         result.username = userOpt->username;
         result.publicKey = userOpt->publicKey;
+        result.encryptedPrivateKey = userOpt->encryptedPrivateKey;
 
         return result;
     }

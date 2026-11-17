@@ -195,7 +195,9 @@ namespace transport::http {
                         m["content"] = msg.content;
                         m["created_at"] = msg.createdAt;
                         m["createdAt"] = msg.createdAt;
-                        m["isRead"] = false;
+                        m["isRead"] = msg.isRead;
+                        m["is_read"] = msg.isRead;
+                        m["status"] = msg.isRead ? "read" : "sent";
                         res.push_back(m);
                     }
 
@@ -254,6 +256,53 @@ namespace transport::http {
                 } catch (const std::exception& e) {
                     LOG_ERROR("[HTTP] Ошибка отправки сообщения в чат {}: {}", chatId, e.what());
                     crow::response response(crow::status::BAD_REQUEST, "{\"error\": \"Bad request\"}");
+                    response.add_header("Content-Type", "application/json");
+                    response.add_header("Access-Control-Allow-Origin", "*");
+                    return response;
+                }
+            });
+
+        // 5. Отметка сообщений прочитанными: POST /api/chats/<string>/read
+        CROW_ROUTE(app, "/api/chats/<string>/read")
+            .methods(crow::HTTPMethod::POST)([&chatService](const crow::request& req, const std::string& chatId) {
+                try {
+                    std::string currentUserId = getUserIdFromAuthHeader(req);
+                    if (currentUserId.empty()) {
+                        crow::response response(crow::status::UNAUTHORIZED, "{\"error\": \"Unauthorized\"}");
+                        response.add_header("Content-Type", "application/json");
+                        response.add_header("Access-Control-Allow-Origin", "*");
+                        return response;
+                    }
+
+                    if (!chatService.isUserInChat(chatId, currentUserId)) {
+                        crow::response response(crow::status::FORBIDDEN, "{\"error\": \"Forbidden: not a chat member\"}");
+                        response.add_header("Content-Type", "application/json");
+                        response.add_header("Access-Control-Allow-Origin", "*");
+                        return response;
+                    }
+
+                    std::string messageId = "";
+                    if (!req.body.empty()) {
+                        try {
+                            auto body = json::parse(req.body);
+                            messageId = body.value("messageId", body.value("message_id", ""));
+                        } catch (...) {}
+                    }
+
+                    auto readPairs = chatService.markMessagesAsRead(chatId, currentUserId, messageId);
+
+                    json res;
+                    res["success"] = true;
+                    res["chatId"] = chatId;
+                    res["markedCount"] = readPairs.size();
+
+                    crow::response response(crow::status::OK, res.dump());
+                    response.add_header("Content-Type", "application/json");
+                    response.add_header("Access-Control-Allow-Origin", "*");
+                    return response;
+                } catch (const std::exception& e) {
+                    LOG_ERROR("[HTTP] Ошибка отметки сообщений прочитанными в чате {}: {}", chatId, e.what());
+                    crow::response response(crow::status::INTERNAL_SERVER_ERROR, "{\"error\": \"Internal server error\"}");
                     response.add_header("Content-Type", "application/json");
                     response.add_header("Access-Control-Allow-Origin", "*");
                     return response;

@@ -367,7 +367,7 @@ class ApiClient {
   }
 
   // Public API Methods
-  async register(credentials: UserCredentials & { publicKey?: string }): Promise<AuthResponse> {
+  async register(credentials: UserCredentials & { publicKey?: string; encryptedPrivateKey?: string }): Promise<AuthResponse> {
     try {
       const res = await this.request<AuthResponse>('/auth/register', {
         method: 'POST',
@@ -459,6 +459,17 @@ class ApiClient {
       ...res,
       content: res.content || res.encryptedContent || content,
     };
+  }
+
+  async markChatAsRead(chatId: string, messageId?: string): Promise<{ success: boolean; markedCount?: number }> {
+    try {
+      return await this.request<{ success: boolean; markedCount?: number }>(`/chats/${chatId}/read`, {
+        method: 'POST',
+        body: JSON.stringify({ messageId }),
+      });
+    } catch {
+      return { success: false };
+    }
   }
 
   async searchUsers(query: string): Promise<User[]> {

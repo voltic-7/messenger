@@ -22,6 +22,9 @@ namespace service {
         // Получение истории сообщений чата
         std::vector<database::MessageModel> getChatHistory(const std::string& chatId, int limit = 50, const std::string& beforeTimestamp = "");
 
+        // Пометка сообщений прочитанными
+        std::vector<std::pair<std::string, std::string>> markMessagesAsRead(const std::string& chatId, const std::string& readerUserId, const std::string& messageId = "");
+
         // Получение списка чатов пользователя
         std::vector<database::ChatRecord> getUserChats(const std::string& userId);
 

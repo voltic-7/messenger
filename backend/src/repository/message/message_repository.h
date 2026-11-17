@@ -16,6 +16,7 @@ namespace database {
         std::string chatId;
         std::string content;
         std::string createdAt;
+        bool isRead{false};
     };
 
     class MessageRepository {
@@ -28,6 +29,13 @@ namespace database {
 
         // Получить историю сообщений для чата
         std::vector<MessageModel> getMessagesForChat(const std::string& chatId, int limit = 50, const std::string& beforeTimestamp = "");
+
+        // Отметить сообщения прочитанными (возвращает пары messageId -> senderId для уведомлений)
+        std::vector<std::pair<std::string, std::string>> markMessagesAsRead(
+            const std::string& chatId,
+            const std::string& readerUserId,
+            const std::string& messageId = ""
+        );
 
     private:
         std::shared_ptr<ConnectionPool> pool_;

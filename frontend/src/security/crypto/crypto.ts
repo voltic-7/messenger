@@ -293,4 +293,76 @@ export class CryptoService {
       ['encrypt', 'decrypt']
     );
   }
+
+  static async deriveKeyFromPassword(password: string, salt: Uint8Array): Promise<CryptoKey> {
+    const subtle = getCryptoSubtle();
+    const pwUtf8 = this.encodeUtf8(password);
+    const baseKey = await subtle.importKey(
+      'raw',
+      pwUtf8 as unknown as BufferSource,
+      'PBKDF2',
+      false,
+      ['deriveKey']
+    );
+    return await subtle.deriveKey(
+      {
+        name: 'PBKDF2',
+        salt: salt as unknown as BufferSource,
+        iterations: 100000,
+        hash: 'SHA-256',
+      },
+      baseKey,
+      {
+        name: 'AES-GCM',
+        length: 256,
+      },
+      false,
+      ['encrypt', 'decrypt']
+    );
+  }
+
+  static async encryptPrivateKey(privateKeyPem: string, password: string, saltBytes?: Uint8Array): Promise<string> {
+    const salt = saltBytes || getRandomValues(new Uint8Array(16));
+    const derivedKey = await this.deriveKeyFromPassword(password, salt);
+    const subtle = getCryptoSubtle();
+    const iv = getRandomValues(new Uint8Array(12));
+    const encodedPem = this.encodeUtf8(privateKeyPem);
+
+    const ciphertextBuffer = await subtle.encrypt(
+      {
+        name: 'AES-GCM',
+        iv: iv as unknown as BufferSource,
+      },
+      derivedKey,
+      encodedPem as unknown as BufferSource
+    );
+
+    return JSON.stringify({
+      v: 1,
+      salt: this.arrayBufferToBase64(salt),
+      iv: this.arrayBufferToBase64(iv),
+      ciphertext: this.arrayBufferToBase64(ciphertextBuffer),
+    });
+  }
+
+  static async decryptPrivateKey(encryptedPayloadStr: string, password: string): Promise<string> {
+    const payload = JSON.parse(encryptedPayloadStr);
+    const salt = this.base64ToUint8Array(payload.salt);
+    const iv = this.base64ToUint8Array(payload.iv);
+    const ciphertext = this.base64ToUint8Array(payload.ciphertext);
+
+    const derivedKey = await this.deriveKeyFromPassword(password, salt);
+    const subtle = getCryptoSubtle();
+
+    const decryptedBuffer = await subtle.decrypt(
+      {
+        name: 'AES-GCM',
+        iv: iv as unknown as BufferSource,
+      },
+      derivedKey,
+      ciphertext as unknown as BufferSource
+    );
+
+    return this.decodeUtf8(decryptedBuffer);
+  }
 }
