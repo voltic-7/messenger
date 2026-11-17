@@ -7,7 +7,6 @@
 
 namespace models {
 
-    // Сериализация User
     inline void to_json(nlohmann::json& j, const User& u) {
         j = nlohmann::json{
             {"id", u.id},
@@ -17,7 +16,6 @@ namespace models {
         };
     }
 
-    // Сериализация Chat
     inline void to_json(nlohmann::json& j, const Chat& c) {
         j = nlohmann::json{
             {"id", c.id},
@@ -29,7 +27,6 @@ namespace models {
         };
     }
 
-    // Сериализация Message
     inline void to_json(nlohmann::json& j, const Message& m) {
         j = nlohmann::json{
             {"id", m.id},

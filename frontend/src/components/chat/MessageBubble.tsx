@@ -53,7 +53,6 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
         isOutgoing ? 'justify-end' : 'justify-start'
       }`}
     >
-      {/* Group Sender Avatar on incoming messages */}
       {!isOutgoing && showSenderHeader && displayName && (
         <div
           className={`w-7 h-7 rounded-full bg-gradient-to-br ${avatarColors.from} ${avatarColors.to} flex items-center justify-center text-white text-[11px] font-semibold shrink-0 mb-0.5 select-none shadow-sm`}
@@ -62,7 +61,6 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
         </div>
       )}
 
-      {/* Bubble Container */}
       <div
         className={`relative max-w-[85%] sm:max-w-[70%] px-3.5 py-2 shadow-sm text-[14.5px] leading-relaxed transition-all duration-100 ${
           isOutgoing
@@ -70,7 +68,6 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             : 'bg-[#182533] text-[#f5f5f5] rounded-2xl bubble-tail-in'
         } ${message.status === 'failed' ? 'border border-rose-500/50' : ''}`}
       >
-        {/* Sender Name in Group */}
         {showSenderHeader && !isOutgoing && displayName && (
           <div
             className="text-[13px] font-medium mb-0.5 select-none"
@@ -80,7 +77,6 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           </div>
         )}
 
-        {/* Message Content */}
         {message.content === '[E2EE_KEY_UNAVAILABLE]' || message.content === '[Зашифрованное E2EE сообщение]' ? (
           <div className="flex items-center gap-1.5 text-[12.5px] text-[#8ea4be] italic py-0.5 select-none pr-14">
             <Lock className="w-3.5 h-3.5 text-amber-400/90 shrink-0" />
@@ -92,7 +88,6 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           </div>
         )}
 
-        {/* Time and Status in Bottom Right Corner (Telegram Style) */}
         <div
           className={`absolute bottom-1.5 right-2 flex items-center gap-1 text-[11px] select-none ${
             message.status === 'failed'

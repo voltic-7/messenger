@@ -76,16 +76,12 @@ namespace {
 }
 
 std::string CryptoService::hashPassword(const std::string& password) {
-    // Генерация случайной соли (16 байт)
     unsigned char salt[16];
     if (RAND_bytes(salt, sizeof(salt)) != 1) {
         throw std::runtime_error("Failed to generate random salt");
     }
 
-    // Буфер для итогового хеша (например, 32 байта для SHA-256)
     unsigned char hash[32];
-
-    // Применение PBKDF2 с алгоритмом SHA-256 (10000 итераций)
     PKCS5_PBKDF2_HMAC(
         password.c_str(), password.length(),
         salt, sizeof(salt),
@@ -95,7 +91,6 @@ std::string CryptoService::hashPassword(const std::string& password) {
         hash
     );
 
-    // Переводим соль и хеш в шестнадцатеричный вид (hex) для сохранения в базу
     std::ostringstream saltStream;
     for (size_t i = 0; i < sizeof(salt); ++i) {
         saltStream << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(salt[i]);
@@ -106,12 +101,10 @@ std::string CryptoService::hashPassword(const std::string& password) {
         hashStream << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(hash[i]);
     }
 
-    // Формат хранения в БД: salt$hash
     return saltStream.str() + "$" + hashStream.str();
 }
 
 bool CryptoService::verifyPassword(const std::string& password, const std::string& storedHash) {
-    // Находим разделитель соли и хеша '$'
     size_t delimiterPos = storedHash.find('$');
     if (delimiterPos == std::string::npos) {
         return false;
@@ -124,7 +117,6 @@ bool CryptoService::verifyPassword(const std::string& password, const std::strin
         return false;
     }
 
-    // Восстанавливаем байты соли из hex
     unsigned char salt[16];
     try {
         for (size_t i = 0; i < 16; ++i) {
@@ -135,7 +127,6 @@ bool CryptoService::verifyPassword(const std::string& password, const std::strin
         return false;
     }
 
-    // Вычисляем хеш от введенного пользователем пароля с той же солью
     unsigned char hash[32];
     PKCS5_PBKDF2_HMAC(
         password.c_str(), password.length(),
@@ -156,7 +147,6 @@ bool CryptoService::verifyPassword(const std::string& password, const std::strin
         return false;
     }
 
-    // Сравниваем полученный хеш с тем, что хранился в базе
     return CRYPTO_memcmp(calculatedHashHex.data(), originalHashHex.data(), calculatedHashHex.size()) == 0;
 }
 

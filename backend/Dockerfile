@@ -1,6 +1,4 @@
-# ==========================================
-# 1. Builder Stage: сборка бинарника C++
-# ==========================================
+# Builder stage
 FROM ubuntu:24.04 AS builder
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -29,9 +27,7 @@ COPY src/ ./src/
 RUN cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release \
     && cmake --build build --target backend_server
 
-# ==========================================
-# 2. Runtime Stage: легковесный образ запуска
-# ==========================================
+# Runtime stage
 FROM ubuntu:24.04
 
 RUN apt-get update && apt-get install -y --no-install-recommends \

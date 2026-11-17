@@ -8,8 +8,6 @@ using json = nlohmann::json;
 namespace transport::http {
 
 void AuthHandler::registerRoutes(crow::SimpleApp& app, service::AuthService& authService, database::UserRepository& userRepo) {
-
-    // 1. Получение публичного ключа сервера (/api/crypto/server-key и алиас /api/auth/server-key)
     auto serverKeyHandler = []() {
         std::string serverKey = security::KeyManager::getServerPublicKey();
         json response;
@@ -26,7 +24,6 @@ void AuthHandler::registerRoutes(crow::SimpleApp& app, service::AuthService& aut
     CROW_ROUTE(app, "/api/crypto/server-key").methods(crow::HTTPMethod::GET)(serverKeyHandler);
     CROW_ROUTE(app, "/api/auth/server-key").methods(crow::HTTPMethod::GET)(serverKeyHandler);
 
-    // 2. Регистрация
     CROW_ROUTE(app, "/api/auth/register").methods(crow::HTTPMethod::POST)([&authService](const crow::request& req) {
         try {
             auto body = json::parse(req.body);
@@ -47,7 +44,6 @@ void AuthHandler::registerRoutes(crow::SimpleApp& app, service::AuthService& aut
                 return resp;
             }
 
-            // Автоматически авторизуем зарегистрированного пользователя
             auto authResultOpt = authService.loginUser(username, password);
 
             json response;
@@ -82,7 +78,6 @@ void AuthHandler::registerRoutes(crow::SimpleApp& app, service::AuthService& aut
         }
     });
 
-    // 3. Логин
     CROW_ROUTE(app, "/api/auth/login").methods(crow::HTTPMethod::POST)([&authService](const crow::request& req) {
         try {
             auto body = json::parse(req.body);
@@ -126,7 +121,6 @@ void AuthHandler::registerRoutes(crow::SimpleApp& app, service::AuthService& aut
         }
     });
 
-    // 4. Текущий профиль пользователя (/api/auth/me)
     CROW_ROUTE(app, "/api/auth/me").methods(crow::HTTPMethod::GET)([&userRepo](const crow::request& req) {
         std::string authHeader = req.get_header_value("Authorization");
         std::string token = "";

@@ -34,7 +34,6 @@ namespace transport::http {
                                    service::ChatService& chatService,
                                    transport::ws::WsConnectionManager* wsManager) {
 
-        // 1. Получение списка чатов текущего пользователя: GET /api/chats
         CROW_ROUTE(app, "/api/chats")
             .methods(crow::HTTPMethod::GET)([&chatService](const crow::request& req) {
                 try {
@@ -104,7 +103,6 @@ namespace transport::http {
                 }
             });
 
-        // 2. Создание нового чата: POST /api/chats
         CROW_ROUTE(app, "/api/chats")
             .methods(crow::HTTPMethod::POST)([&chatService, wsManager](const crow::request& req) {
                 try {
@@ -124,7 +122,6 @@ namespace transport::http {
                         }
                     }
 
-                    // Если есть текущий авторизованный пользователь, гарантируем его участие
                     if (!currentUserId.empty()) {
                         bool found = false;
                         for (const auto& u : userIds) {
@@ -203,7 +200,6 @@ namespace transport::http {
                 }
             });
 
-        // 3. Получение истории сообщений чата: GET /api/chats/<string>/messages
         CROW_ROUTE(app, "/api/chats/<string>/messages")
             .methods(crow::HTTPMethod::GET)([&chatService](const crow::request& req, const std::string& chatId) {
                 try {
@@ -276,7 +272,6 @@ namespace transport::http {
                 }
             });
 
-        // 4. Отправка сообщения по HTTP: POST /api/chats/<string>/messages
         CROW_ROUTE(app, "/api/chats/<string>/messages")
             .methods(crow::HTTPMethod::POST)([&chatService, wsManager](const crow::request& req, const std::string& chatId) {
                 try {
@@ -360,7 +355,6 @@ namespace transport::http {
                 }
             });
 
-        // 5. Отметка сообщений прочитанными: POST /api/chats/<string>/read
         CROW_ROUTE(app, "/api/chats/<string>/read")
             .methods(crow::HTTPMethod::POST)([&chatService, wsManager](const crow::request& req, const std::string& chatId) {
                 try {
@@ -427,7 +421,6 @@ namespace transport::http {
                 }
             });
 
-        // 6. Добавление участников в групповой чат: POST /api/chats/<string>/members
         CROW_ROUTE(app, "/api/chats/<string>/members")
             .methods(crow::HTTPMethod::POST)([&chatService, wsManager](const crow::request& req, const std::string& chatId) {
                 try {
@@ -554,7 +547,6 @@ namespace transport::http {
                 }
             });
 
-        // 7. Синхронизация recipientKeys для сообщений чата: POST /api/chats/<string>/messages/sync-keys
         CROW_ROUTE(app, "/api/chats/<string>/messages/sync-keys")
             .methods(crow::HTTPMethod::POST)([&chatService, wsManager](const crow::request& req, const std::string& chatId) {
                 try {

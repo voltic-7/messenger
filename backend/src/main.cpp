@@ -10,7 +10,6 @@
 #include "service/auth/auth_service.h"
 #include "service/chat/chat_service.h"
 
-// Роутеры и менеджеры
 #include "transport/http/router/http_router.h"
 #include "transport/ws/hub/ws_connection_manager.h"
 #include "transport/ws/handlers/ws_message_handler.h"
@@ -29,33 +28,24 @@ int main() {
     security::KeyManager::initializeServerKeys();
 
     std::string dbConnStr = config.db.get_connection_string();
-
     database::ConnectionPool dbPool(dbConnStr, 10);
 
-    // Репозитории
     database::UserRepository userRepo(dbPool);
     database::ChatRepository chatRepo(dbPool);
     database::MessageRepository messageRepo(dbPool);
 
-    // Сервисы
     service::AuthService authService(userRepo);
     service::ChatService chatService(chatRepo, messageRepo);
 
-    // WebSocket инфраструктура
     transport::ws::WsConnectionManager wsManager;
     transport::ws::WsMessageHandler wsHandler(wsManager, messageRepo, &chatRepo);
 
     crow::SimpleApp app;
-
     std::string corsOrigin = config.server.cors_allowed_origins;
 
-    // --- РЕГИСТРАЦИЯ ВСЕХ HTTP МАРШРУТОВ ЧЕРЕЗ РОУТЕР ---
     transport::http::HttpRouter::registerRoutes(app, authService, chatService, userRepo, &wsManager);
-
-    // --- РЕГИСТРАЦИЯ WEBSOCKET МАРШРУТОВ ЧЕРЕЗ РОУТЕР ---
     transport::ws::WsRouter::registerRoutes(app, wsManager, wsHandler);
 
-    // Системные ручки (корень и health-check)
     CROW_ROUTE(app, "/")([corsOrigin]() {
         nlohmann::json res;
         res["status"] = "online";
@@ -98,7 +88,6 @@ int main() {
     CROW_ROUTE(app, "/health")(healthHandler);
     CROW_ROUTE(app, "/api/health")(healthHandler);
 
-    // CORS preflight
     CROW_ROUTE(app, "/<path>")
         .methods(crow::HTTPMethod::OPTIONS)([corsOrigin](const std::string&) {
             crow::response resp(204);

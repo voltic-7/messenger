@@ -27,7 +27,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [sessionAesBase64, setSessionAesBase64] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
-  // Initialize RSA Keypair & AES Session Key for current user
   const initCryptoForUser = useCallback(async (username: string) => {
     try {
       const storedKeys = localStorage.getItem(`messenger_keys_${username}`);
@@ -42,7 +41,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       setKeysData(userKeys);
 
-      // AES Session key
       const storedAes = sessionStorage.getItem(`messenger_session_aes_${username}`);
       if (storedAes) {
         const aes = await CryptoService.importAesKey(storedAes);
@@ -60,7 +58,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  // Restore authenticated session on mount
   useEffect(() => {
     let isMounted = true;
 
@@ -133,7 +130,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const register = async (credentials: UserCredentials) => {
     setIsLoading(true);
     try {
-      // Generate keys first so public key can be attached to registration
       const generated = await CryptoService.generateUserKeys();
       const encryptedPrivateKey = await CryptoService.encryptPrivateKey(
         generated.data.privateKeyPem,
@@ -152,7 +148,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setToken(res.token);
       localStorage.setItem('messenger_current_user', JSON.stringify(res.user));
 
-      // Init session AES key
       const newAes = await CryptoService.generateAesKey();
       const base64Aes = await CryptoService.exportAesKey(newAes);
       sessionStorage.setItem(`messenger_session_aes_${credentials.username}`, base64Aes);

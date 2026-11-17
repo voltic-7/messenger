@@ -1,9 +1,8 @@
-﻿# PowerShell диагностический скрипт проверки production-готовности
+﻿# Health check script for Docker Compose deployment
 $ErrorActionPreference = "SilentlyContinue"
 
-Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host "         MESSENGER PRODUCTION HEALTH CHECK (PowerShell)   " -ForegroundColor Cyan
-Write-Host "==========================================================" -ForegroundColor Cyan
+Write-Host "Messenger Health Check" -ForegroundColor Cyan
+Write-Host "----------------------" -ForegroundColor Cyan
 
 $failed = 0
 
@@ -33,40 +32,40 @@ function Check-Service {
     }
 }
 
-Write-Host "`n[1/3] Проверка состояния Docker-контейнеров:" -ForegroundColor Yellow
+Write-Host "`n[1/3] Состояние контейнеров:" -ForegroundColor Yellow
 Check-Service "messenger_db"
 Check-Service "messenger_migrations"
 Check-Service "messenger_backend"
 Check-Service "messenger_frontend"
 Check-Service "messenger_swagger"
 
-Write-Host "`n[2/3] Проверка Healthcheck эндпоинта:" -ForegroundColor Yellow
+Write-Host "`n[2/3] Проверка HTTP эндпоинтов:" -ForegroundColor Yellow
 try {
     $resp8080 = Invoke-RestMethod -Uri "http://localhost:8080/health" -TimeoutSec 5 -ErrorAction Stop
     if ($resp8080.status -eq "healthy") {
-        Write-Host "  Backend Direct (port 8080):  OK -> $($resp8080 | ConvertTo-Json -Compress)" -ForegroundColor Green
+        Write-Host "  Backend Direct (:8080):      OK -> $($resp8080 | ConvertTo-Json -Compress)" -ForegroundColor Green
     } else {
-        Write-Host "  Backend Direct (port 8080):  UNHEALTHY -> $($resp8080 | ConvertTo-Json -Compress)" -ForegroundColor Red
+        Write-Host "  Backend Direct (:8080):      UNHEALTHY -> $($resp8080 | ConvertTo-Json -Compress)" -ForegroundColor Red
         $failed = 1
     }
 } catch {
-    Write-Host "  Backend Direct (port 8080):  FAILED ($($_.Exception.Message))" -ForegroundColor Red
+    Write-Host "  Backend Direct (:8080):      FAILED ($($_.Exception.Message))" -ForegroundColor Red
     $failed = 1
 }
 
 try {
     $respProxy = Invoke-RestMethod -Uri "http://localhost/api/health" -TimeoutSec 5 -ErrorAction Stop
     if ($respProxy.status -eq "healthy") {
-        Write-Host "  Nginx Proxy (port 80 /api):  OK -> $($respProxy | ConvertTo-Json -Compress)" -ForegroundColor Green
+        Write-Host "  Nginx Proxy (:80/api):       OK -> $($respProxy | ConvertTo-Json -Compress)" -ForegroundColor Green
     } else {
-        Write-Host "  Nginx Proxy (port 80 /api):  UNHEALTHY -> $($respProxy | ConvertTo-Json -Compress)" -ForegroundColor Red
+        Write-Host "  Nginx Proxy (:80/api):       UNHEALTHY -> $($respProxy | ConvertTo-Json -Compress)" -ForegroundColor Red
         $failed = 1
     }
 } catch {
-    Write-Host "  Nginx Proxy (port 80 /api):  FAILED ($($_.Exception.Message))" -ForegroundColor Yellow
+    Write-Host "  Nginx Proxy (:80/api):       FAILED ($($_.Exception.Message))" -ForegroundColor Yellow
 }
 
-Write-Host "`n[3/3] Проверка Web-портов:" -ForegroundColor Yellow
+Write-Host "`n[3/3] Сетевые порты:" -ForegroundColor Yellow
 $ports = @(80, 443, 8080, 8081)
 foreach ($p in $ports) {
     $tcp = Test-NetConnection -ComputerName "localhost" -Port $p -WarningAction SilentlyContinue
@@ -77,10 +76,10 @@ foreach ($p in $ports) {
     }
 }
 
-Write-Host "`n==========================================================" -ForegroundColor Cyan
+Write-Host ""
 if ($failed -eq 0) {
-    Write-Host "  ИТОГ: ВСЕ СЕРВИСЫ ГОТОВЫ К ПРОМЫШЛЕННОЙ ЭКСПЛУАТАЦИИ! " -ForegroundColor Green
+    Write-Host "Status: All services operational" -ForegroundColor Green
 } else {
-    Write-Host "  ИТОГ: ОБНАРУЖЕНЫ ОШИБКИ ИЛИ СЕРВИСЫ ЕЩЕ ЗАПУСКАЮТСЯ.   " -ForegroundColor Yellow
+    Write-Host "Status: Service issues detected" -ForegroundColor Yellow
 }
-Write-Host "==========================================================" -ForegroundColor Cyan
+exit $failed

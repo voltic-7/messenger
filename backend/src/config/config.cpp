@@ -69,19 +69,16 @@ namespace {
         const std::string& key,
         const std::string& default_value
     ) {
-        // Приоритет 1: системная переменная окружения (например, переданная через Docker)
         const char* sys_env = std::getenv(key.c_str());
         if (sys_env && sys_env[0] != '\0') {
             return std::string(sys_env);
         }
 
-        // Приоритет 2: значение из прочитанного .env файла
         auto it = env_file.find(key);
         if (it != env_file.end() && !it->second.empty()) {
             return it->second;
         }
 
-        // Приоритет 3: значение по умолчанию
         return default_value;
     }
 }

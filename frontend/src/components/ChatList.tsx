@@ -40,12 +40,10 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
   const [showNewChatModal, setShowNewChatModal] = useState(false);
   const [showNewGroupModal, setShowNewGroupModal] = useState(false);
 
-  // New Chat state
   const [userSearchQuery, setUserSearchQuery] = useState('');
   const [foundUsers, setFoundUsers] = useState<User[]>([]);
   const [isSearchingUsers, setIsSearchingUsers] = useState(false);
 
-  // New Group state
   const [groupName, setGroupName] = useState('');
   const [groupUserSearchQuery, setGroupUserSearchQuery] = useState('');
   const [availableGroupUsers, setAvailableGroupUsers] = useState<User[]>([]);
@@ -53,7 +51,6 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
   const [selectedGroupUsers, setSelectedGroupUsers] = useState<User[]>([]);
   const [isCreatingGroup, setIsCreatingGroup] = useState(false);
 
-  // Search users for direct chat
   const handleUserSearch = async (query: string) => {
     setUserSearchQuery(query);
     if (!query.trim()) {
@@ -137,9 +134,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
 
   return (
     <div className="flex flex-col h-full bg-[#17212b] relative select-none">
-      {/* Telegram Header: Hamburger + Pill Search */}
       <div className="p-2.5 pb-1 flex items-center gap-2">
-        {/* Hamburger Menu Button */}
         <button
           onClick={onOpenDrawer}
           className="p-2 text-[#708499] hover:text-[#f5f5f5] hover:bg-[#202b36] rounded-full transition-colors cursor-pointer shrink-0"
@@ -148,7 +143,6 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
           <Menu className="w-5 h-5" />
         </button>
 
-        {/* Telegram Pill Search Input */}
         <div className="flex-1 relative flex items-center">
           <Search className="w-4 h-4 text-[#708499] absolute left-3 pointer-events-none" />
           <input
@@ -169,7 +163,6 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
         </div>
       </div>
 
-      {/* Chat List Scrollable Area */}
       <div className="flex-1 overflow-y-auto p-1 space-y-0.5">
         {isLoadingChats ? (
           <div className="flex flex-col items-center justify-center h-48 text-[#708499] text-xs">
@@ -200,9 +193,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
         )}
       </div>
 
-      {/* Telegram Floating Action Button (FAB) */}
       <div className="absolute bottom-5 right-5 z-20">
-        {/* FAB Menu Popover */}
         {showFabMenu && (
           <div className="absolute bottom-16 right-0 w-48 bg-[#242f3d] border border-[#101921] rounded-2xl shadow-2xl py-1.5 mb-1 z-30 animate-pop-in">
             <button
@@ -235,7 +226,6 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
         </button>
       </div>
 
-      {/* New Direct Chat Modal */}
       {showNewChatModal && (
         <Modal
           isOpen={showNewChatModal}
@@ -291,7 +281,6 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
         </Modal>
       )}
 
-      {/* New Group Modal */}
       {showNewGroupModal && (
         <Modal
           isOpen={showNewGroupModal}
@@ -334,7 +323,6 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
               />
             </div>
 
-            {/* Selected members chips */}
             {selectedGroupUsers.length > 0 && (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
@@ -362,7 +350,6 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
               </div>
             )}
 
-            {/* Search users input */}
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-[#708499] block">
                 Добавить участников (необязательно):
@@ -382,7 +369,6 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
               </div>
             </div>
 
-            {/* Real registered users list from PostgreSQL */}
             <div className="space-y-1 max-h-48 overflow-y-auto">
               {isLoadingGroupUsers ? (
                 <div className="text-center py-6 text-xs text-[#708499]">Поиск пользователей...</div>

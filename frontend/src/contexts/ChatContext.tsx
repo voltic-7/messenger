@@ -104,8 +104,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoadingMessages, setIsLoadingMessages] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  // ==================== E2EE ENCRYPT & DECRYPT HELPERS ====================
-
   /**
    * Encrypt message content for network transport:
    * - 1-on-1 direct chat: Hybrid RSA-OAEP + AES-GCM (wraps ephemeral AES key with recipient's and sender's RSA keys)
@@ -114,7 +112,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const encryptMessageContent = useCallback(
     async (plaintext: string, targetChat: Chat): Promise<string> => {
       try {
-        // 1. Direct 1-on-1 Chat Hybrid Encryption
         if (!targetChat.isGroup) {
           const members = targetChat.members || [];
           const otherMember = members.find((m) => m.id !== user?.id) || members[0];
@@ -192,7 +189,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return JSON.stringify(fullPayload);
         }
 
-        // 2. Saved Messages / Group Chats / Fallback Symmetric Encryption
         if (sessionAesKey) {
           return await CryptoService.encryptAesGcm(sessionAesKey, plaintext, keysData?.keyFingerprint);
         }
@@ -244,7 +240,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      // 1. If hybrid payload with wrappedKey / senderWrappedKey and user has privateKey
       if ((payload.wrappedKey || payload.senderWrappedKey) && keysData?.privateKeyPem) {
         try {
           const privKey = await CryptoService.importPrivateKeyPem(keysData.privateKeyPem);
@@ -263,7 +258,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      // 2. Fallback to session AES key
       if (sessionAesKey) {
         try {
           return await CryptoService.decryptAesGcm(sessionAesKey, rawContent);
@@ -272,7 +266,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      // Return raw or protected label if decryption is impossible
       return rawContent.length > 60 && rawContent.includes('ciphertext')
         ? '[Зашифрованное E2EE сообщение]'
         : rawContent;
@@ -609,8 +602,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [user, activeChatId, decryptMessageContent, refreshChats]);
 
-  // ==================== SEND & RETRY MESSAGE ====================
-
   const sendMessage = useCallback(
     async (content: string) => {
       if (!activeChatId || !user || !content.trim()) return;
@@ -631,20 +622,17 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isOutgoing: true,
       };
 
-      // 1. Optimistic UI update (user sees plaintext in the bubble)
       setMessagesMap((prev) => ({
         ...prev,
         [activeChatId]: [...(prev[activeChatId] || []), optimisticMessage],
       }));
 
-      // Update chat last message
       setChats((prev) =>
         prev.map((c) =>
           c.id === activeChatId ? { ...c, lastMessage: optimisticMessage } : c
         )
       );
 
-      // 2. Encrypt payload for network transport
       let networkPayload = trimmedContent;
       if (currentChat) {
         try {
@@ -661,7 +649,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ),
       }));
 
-      // 3. Send through WebSocket if ready, otherwise fallback to API
       if (wsClient.isReady()) {
         wsClient.send('message', {
           chatId: activeChatId,
@@ -670,7 +657,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           senderUsername: user.username,
         });
 
-        // Safety timeout: if ACK not received within 4s, fallback to HTTP API
         window.setTimeout(() => {
           setMessagesMap((prev) => {
             const list = prev[activeChatId] || [];
@@ -812,8 +798,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
     [activeChatId, user, messagesMap, chats, encryptMessageContent]
   );
-
-  // ==================== CHAT CREATION & NAVIGATION ====================
 
   const createDirectChat = useCallback(
     async (targetUser: User): Promise<Chat> => {

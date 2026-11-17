@@ -23,7 +23,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ onChatSelected }) => {
 
   return (
     <aside className="w-full md:w-80 lg:w-[380px] h-full flex flex-col bg-[#17212b] border-r border-[#101921] z-20 shrink-0 select-none">
-      {/* Telegram Main Chat List Container (Handles search, tabs, chats, and FAB) */}
       <div className="flex-1 overflow-hidden flex flex-col">
         <ChatList
           onChatSelected={onChatSelected}
@@ -31,21 +30,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ onChatSelected }) => {
         />
       </div>
 
-      {/* Telegram Slide-out Drawer */}
       {isDrawerOpen && (
         <div className="fixed inset-0 z-50 flex">
-          {/* Backdrop */}
           <div
             className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity"
             onClick={() => setIsDrawerOpen(false)}
           />
 
-          {/* Drawer Menu Panel */}
           <div className="relative w-72 max-w-[80vw] h-full bg-[#17212b] border-r border-[#101921] shadow-2xl flex flex-col z-50 animate-drawer-in select-none">
-            {/* User Profile Banner (Telegram Style) */}
             <div className="p-4 bg-[#242f3d] border-b border-[#101921] flex flex-col justify-between">
               <div className="flex items-center justify-between mb-3">
-                {/* Round Avatar */}
                 <div
                   className={`w-14 h-14 rounded-full bg-gradient-to-br ${colors.from} ${colors.to} flex items-center justify-center text-white font-bold text-lg shadow-md`}
                 >
@@ -66,7 +60,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ onChatSelected }) => {
               </div>
             </div>
 
-            {/* Navigation Menu Items */}
             <div className="flex-1 py-2 overflow-y-auto space-y-0.5 text-sm">
               <button
                 onClick={() => {
@@ -90,7 +83,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ onChatSelected }) => {
               </button>
             </div>
 
-            {/* Drawer Footer Info */}
             <div className="p-3 border-t border-[#101921] bg-[#121921] text-[12px] text-[#708499] flex flex-col gap-0.5">
               <span className="text-[#f5f5f5] font-medium">messenger</span>
               <span className="text-[11px]">Версия 1.0.0</span>
@@ -99,7 +91,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ onChatSelected }) => {
         </div>
       )}
 
-      {/* Profile Modal */}
       {showProfileModal && (
         <Modal
           isOpen={showProfileModal}

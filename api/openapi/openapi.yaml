@@ -24,7 +24,6 @@ servers:
 security:
   - BearerAuth: []
 
-#noinspection SwYamlUnresolvedReferencesInspection
 paths:
   /health:
     get:

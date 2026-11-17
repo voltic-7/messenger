@@ -35,8 +35,5 @@ struct AppConfig {
     SecurityConfig security;
 };
 
-// Функция инициализации и чтения конфигурации (из .env файла и переменных окружения)
 AppConfig& InitConfig(const std::string& env_file_path = ".env");
-
-// Получение ссылки на текущую загруженную конфигурацию
 const AppConfig& GetConfig();

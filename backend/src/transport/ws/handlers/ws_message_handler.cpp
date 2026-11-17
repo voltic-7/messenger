@@ -30,7 +30,6 @@ namespace transport::ws {
             auto j = json::parse(data);
             std::string type = j.value("type", "");
 
-            // 1. Heartbeat: пинг-понг
             if (type == "ping") {
                 json pong;
                 pong["type"] = "pong";
@@ -39,7 +38,6 @@ namespace transport::ws {
                 return;
             }
 
-            // 2. Авторизация WebSocket соединения по токену
             if (type == "auth") {
                 auto payload = j.value("payload", json::object());
                 std::string token = payload.value("token", "");
@@ -64,7 +62,6 @@ namespace transport::ws {
                 return;
             }
 
-            // 3. Отметка о прочтении (chat.read или read)
             if (type == "chat.read" || type == "read") {
                 if (senderUserId.empty()) {
                     return;
@@ -110,7 +107,6 @@ namespace transport::ws {
                 return;
             }
 
-            // 4. Обработка сообщения (поддержка "chat.send_message" из ТЗ и "message" из фронтенда)
             if (type == "chat.send_message" || type == "message" || type.empty()) {
                 if (senderUserId.empty()) {
                     json err;
@@ -161,10 +157,8 @@ namespace transport::ws {
                     }
                 }
 
-                // Сохраняем сообщение в базу данных PostgreSQL
                 std::string savedMsgId = messageRepo_.saveMessage(effectiveSenderId, chatId, text);
 
-                // Формируем пакет для получателя(ей)
                 std::string createdAt = currentUtcIsoTimestamp();
                 json outgoingJson;
                 outgoingJson["type"] = (type == "chat.send_message") ? "chat.new_message" : "message";
@@ -183,7 +177,6 @@ namespace transport::ws {
                     {"created_at", createdAt}
                 };
 
-                // Доставка получателю: либо точечно по recipientId, либо всем участникам чата
                 if (!recipientId.empty()) {
                     connectionManager_.sendToUser(recipientId, outgoingJson.dump());
                 } else if (chatRepo_ && !chatId.empty()) {
@@ -195,7 +188,6 @@ namespace transport::ws {
                     }
                 }
 
-                // Отправляем квитанцию доставки (ACK) отправителю
                 json ack;
                 ack["type"] = (type == "chat.send_message") ? "chat.message_ack" : "message_ack";
                 ack["payload"] = {

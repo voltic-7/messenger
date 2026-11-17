@@ -42,7 +42,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
   const [messageSearch, setMessageSearch] = useState('');
   const [isSearchingInChat, setIsSearchingInChat] = useState(false);
 
-  // Add members to existing group state
   const [showAddMembersModal, setShowAddMembersModal] = useState(false);
   const [addMembersSearchQuery, setAddMembersSearchQuery] = useState('');
   const [availableAddUsers, setAvailableAddUsers] = useState<User[]>([]);
@@ -50,7 +49,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
   const [isLoadingAddUsers, setIsLoadingAddUsers] = useState(false);
   const [isSubmittingAddMembers, setIsSubmittingAddMembers] = useState(false);
 
-  // Auto-scroll on new message
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
@@ -59,7 +57,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
     scrollToBottom();
   }, [messages]);
 
-  // Close dropdown menu when switching chats
   useEffect(() => {
     setShowMenuDropdown(false);
   }, [activeChat?.id]);
@@ -131,7 +128,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
     );
   }
 
-  // Chat display details
   const members = activeChat.members || [];
   const otherMember = members.find((m) => m.id !== user?.id) || members[0];
   const displayName = activeChat.isGroup
@@ -139,7 +135,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
     : otherMember?.username || activeChat.name || 'Чат';
   const avatarColors = getAvatarColors(displayName);
 
-  // Filter messages in chat if searching
   const displayedMessages = messageSearch.trim()
     ? messages.filter((m) =>
         m.content.toLowerCase().includes(messageSearch.toLowerCase().trim())
@@ -148,10 +143,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
 
   return (
     <div className="flex-1 flex flex-col h-full bg-[#0e1621] overflow-hidden select-none">
-      {/* Telegram Chat Header */}
       <div className="h-14 px-4 bg-[#17212b] border-b border-[#101921] flex items-center justify-between z-20 shrink-0 relative">
         <div className="flex items-center gap-3 min-w-0">
-          {/* Mobile Back Button */}
           {onBack && (
             <button
               onClick={onBack}
@@ -162,13 +155,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
             </button>
           )}
 
-          {/* Chat Info (Clickable to open chat settings) */}
           <div
             onClick={() => setShowSettingsModal(true)}
             className="flex items-center gap-3 min-w-0 cursor-pointer group"
             title="Настройки чата"
           >
-            {/* Round Avatar */}
             <div className="relative shrink-0">
               <div
                 className={`w-10 h-10 rounded-full bg-gradient-to-br ${avatarColors.from} ${avatarColors.to} flex items-center justify-center text-white font-semibold text-sm shadow-sm group-hover:opacity-90 transition-opacity`}
@@ -177,7 +168,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
               </div>
             </div>
 
-            {/* Chat Title & Subtitle */}
             <div className="min-w-0">
               <h3 className="text-[15px] font-medium text-[#f5f5f5] group-hover:text-white truncate leading-tight flex items-center gap-1.5">
                 <span>{displayName}</span>
@@ -193,7 +183,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
           </div>
         </div>
 
-        {/* Action Controls */}
         <div className="flex items-center gap-1 relative">
           <button
             type="button"
@@ -223,10 +212,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
             <MoreVertical className="w-4 h-4" />
           </button>
 
-          {/* Settings Dropdown Menu */}
           {showMenuDropdown && (
             <>
-              {/* Click-outside backdrop */}
               <div
                 className="fixed inset-0 z-40"
                 onClick={(e) => {
@@ -266,7 +253,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
         </div>
       </div>
 
-      {/* In-Chat Search Bar */}
       {isSearchingInChat && (
         <div className="px-4 py-2 bg-[#17212b] border-b border-[#101921] flex items-center gap-2">
           <Search className="w-4 h-4 text-[#708499]" />
@@ -295,9 +281,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
         </div>
       )}
 
-      {/* Chat Messages Body with Telegram Wallpaper */}
       <div className="flex-1 overflow-y-auto telegram-wallpaper px-2 sm:px-4 py-3 flex flex-col">
-        {/* Date Divider (Telegram Style) */}
         <div className="flex justify-center my-2 select-none sticky top-1 z-0 pointer-events-none">
           <span className="tg-date-badge text-[12px] font-medium px-3 py-1 rounded-full shadow-sm pointer-events-none">
             {messages.length > 0
@@ -306,7 +290,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
           </span>
         </div>
 
-        {/* Message List */}
         <div className="flex-1 flex flex-col justify-end min-h-0">
           {isLoadingMessages ? (
             <div className="text-center py-8 text-[#708499] text-sm">
@@ -336,13 +319,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
         </div>
       </div>
 
-      {/* Message Input Area */}
       <MessageInput
         onSendMessage={sendMessage}
         disabled={false}
       />
 
-      {/* Chat Settings Modal */}
       {showSettingsModal && (
         <Modal
           isOpen={showSettingsModal}
@@ -378,7 +359,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
               </div>
             </div>
 
-            {/* Group Members List */}
             {activeChat.isGroup && (
               <div className="p-3.5 bg-[#242f3d] rounded-xl border border-[#101921] space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -429,7 +409,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
         </Modal>
       )}
 
-      {/* Add Group Members Modal */}
       {showAddMembersModal && (
         <Modal
           isOpen={showAddMembersModal}
@@ -468,7 +447,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
           }
         >
           <div className="space-y-4">
-            {/* Selected members chips */}
             {selectedAddUsers.length > 0 && (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
@@ -496,7 +474,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
               </div>
             )}
 
-            {/* Search users input */}
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-[#708499] block">
                 Поиск пользователей:
@@ -517,7 +494,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
               </div>
             </div>
 
-            {/* Users list from PostgreSQL */}
             <div className="space-y-1 max-h-48 overflow-y-auto">
               {isLoadingAddUsers ? (
                 <div className="text-center py-6 text-xs text-[#708499]">Поиск пользователей...</div>

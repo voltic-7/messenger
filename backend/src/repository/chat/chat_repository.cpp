@@ -51,7 +51,6 @@ namespace database {
 
             std::string chatId = res[0]["id"].as<std::string>();
 
-            // Добавляем всех участников в chat_members
             for (const auto& uid : userIds) {
                 if (!uid.empty()) {
                     txn.exec_params(
