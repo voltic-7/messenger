@@ -1,5 +1,5 @@
 #include "user_repository.h"
-#include <iostream>
+#include "logger/logger.h"
 
 namespace database {
 
@@ -13,7 +13,7 @@ bool UserRepository::createUser(const std::string& username, const std::string& 
     try {
         auto connHandle = pool_->acquire();
         if (!connHandle->is_open()) {
-            std::cerr << "Can't open database: " << connHandle->dbname() << std::endl;
+            LOG_ERROR("[DB] Can't open database: {}", connHandle->dbname());
             return false;
         }
 
@@ -31,7 +31,7 @@ bool UserRepository::createUser(const std::string& username, const std::string& 
         }
         return true;
     } catch (const std::exception& e) {
-        std::cerr << "Error creating user: " << e.what() << std::endl;
+        LOG_ERROR("[DB] Error creating user: {}", e.what());
         return false;
     }
 }
@@ -61,7 +61,7 @@ std::optional<UserRecord> UserRepository::findByUsername(const std::string& user
 
         return user;
     } catch (const std::exception& e) {
-        std::cerr << "Error finding user by username: " << e.what() << std::endl;
+        LOG_ERROR("[DB] Error finding user by username: {}", e.what());
         return std::nullopt;
     }
 }
@@ -91,7 +91,7 @@ std::optional<UserRecord> UserRepository::findById(const std::string& id) {
 
         return user;
     } catch (const std::exception& e) {
-        std::cerr << "Error finding user by id: " << e.what() << std::endl;
+        LOG_ERROR("[DB] Error finding user by id: {}", e.what());
         return std::nullopt;
     }
 }
@@ -123,7 +123,7 @@ std::vector<UserRecord> UserRepository::searchUsers(const std::string& query) {
             users.push_back(u);
         }
     } catch (const std::exception& e) {
-        std::cerr << "Error searching users: " << e.what() << std::endl;
+        LOG_ERROR("[DB] Error searching users: {}", e.what());
     }
     return users;
 }

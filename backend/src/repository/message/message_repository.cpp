@@ -154,19 +154,26 @@ namespace database {
             return 0;
         }
 
+        std::unordered_map<std::string, std::vector<std::pair<std::string, std::string>>> updatesByMessage;
+        for (const auto& item : updates) {
+            if (!item.messageId.empty() && !item.userId.empty() && !item.wrappedKey.empty()) {
+                updatesByMessage[item.messageId].emplace_back(item.userId, item.wrappedKey);
+            }
+        }
+
+        if (updatesByMessage.empty()) {
+            return 0;
+        }
+
         int updatedCount = 0;
         try {
             auto connHandle = pool_->acquire();
             pqxx::work txn(*connHandle);
 
-            for (const auto& item : updates) {
-                if (item.messageId.empty() || item.userId.empty() || item.wrappedKey.empty()) {
-                    continue;
-                }
-
+            for (const auto& [messageId, userKeys] : updatesByMessage) {
                 auto res = txn.exec_params(
                     "SELECT content FROM messages WHERE id::text = $1 AND chat_id::text = $2 FOR UPDATE;",
-                    item.messageId, chatId
+                    messageId, chatId
                 );
 
                 if (res.empty()) {
@@ -188,16 +195,19 @@ namespace database {
                         j["recipientKeys"] = nlohmann::json::object();
                     }
 
-                    j["recipientKeys"][item.userId] = item.wrappedKey;
+                    for (const auto& [userId, wrappedKey] : userKeys) {
+                        j["recipientKeys"][userId] = wrappedKey;
+                    }
+
                     std::string newContent = j.dump();
 
                     txn.exec_params(
                         "UPDATE messages SET content = $1 WHERE id::text = $2 AND chat_id::text = $3;",
-                        newContent, item.messageId, chatId
+                        newContent, messageId, chatId
                     );
-                    updatedCount++;
+                    updatedCount += static_cast<int>(userKeys.size());
                 } catch (const std::exception& jsonEx) {
-                    LOG_WARN("[DB] Не удалось распарсить JSON сообщения {}: {}", item.messageId, jsonEx.what());
+                    LOG_WARN("[DB] Не удалось распарсить JSON сообщения {}: {}", messageId, jsonEx.what());
                 }
             }
 

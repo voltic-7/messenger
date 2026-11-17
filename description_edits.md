@@ -38,6 +38,7 @@
    - [5.13. Group Chat Sender Identity: Отображение имен и аватаров авторов в групповых чатах](#513-group-chat-sender-identity-отображение-имен-и-аватаров-авторов-в-групповых-чатах)
    - [5.14. Group History E2EE Key Sync & Graceful Fallback: Синхронизация сессионных ключей истории при добавлении участников](#514-group-history-e2ee-key-sync--graceful-fallback-синхронизация-сессионных-ключей-истории-при-добавлении-участников)
    - [5.15. Group Last Message Preview: Отображение автора и расшифрованного текста в превью сайдбара](#515-group-last-message-preview-отображение-автора-и-расшифрованного-текста-в-превью-сайдбара)
+   - [5.16. Codebase Optimization & Refactoring: Устранение N+1 в БД, кэширование WebCrypto, очистка типов и костылей](#516-codebase-optimization--refactoring-устранение-n1-в-бд-кэширование-webcrypto-очистка-типов-и-костылей)
 6. [Сводная таблица всех измененных файлов](#сводная-таблица-всех-измененных-файлов)
 7. [Инструкции по сборке и запуску тестов](#инструкции-по-сборке-и-запуску-тестов)
 
@@ -701,6 +702,42 @@ ecipientKeys[userId] = wrappedKey в таблице messages.content.
      - Корректное определение автора сообщения через `effectiveSenderUsername` и проверка флага `isLastMsgOutgoing` (по `currentUserId`, `user.username` или `isOutgoing`).
      - В групповых чатах отображается префикс автора в формате `{effectiveSenderUsername}: {content}`.
 
+### 5.16. Codebase Optimization & Refactoring: Устранение N+1 в БД, кэширование WebCrypto, очистка типов и костылей
+- **Цель:** Провести глубокую оптимизацию и рефакторинг кодовой базы бэкенда (C++20) и фронтенда (React/TypeScript), ликвидировать узкие места производительности (N+1 запросы к PostgreSQL, повторный импорт RSA-ключей WebCrypto), удалить костыли `(m as any)` и дублирование логики, сохранив 100% существующего функционала.
+- **Затронутые файлы:**
+  - `backend/src/repository/chat/chat_repository.cpp`
+  - `backend/src/repository/message/message_repository.cpp`
+  - `backend/src/repository/user/user_repository.cpp`
+  - `frontend/src/security/crypto/crypto.ts`
+  - `frontend/src/security/crypto/useCrypto.ts` (удален)
+  - `frontend/src/contexts/ChatContext.tsx`
+  - `frontend/src/components/ChatWindow.tsx`
+  - `frontend/src/components/chat/ChatListItem.tsx`
+  - `frontend/src/services/api.ts`
+- **Реализация:**
+  1. В `backend/src/repository/chat/chat_repository.cpp`:
+     - Ликвидирована проблема N+1 запросов в `getUserChats(userId)`: вместо $1 + 2N$ запросов (41 сетевой раундтрип для 20 чатов) выполняются ровно **2 оптимизированных запроса**:
+       - Запрос списка чатов с последним сообщением и его автором через `LEFT JOIN LATERAL` за 1 шаг.
+       - Пакетный запрос участников для всех найденных чатов через `cm.chat_id IN (...)`.
+  2. В `backend/src/repository/message/message_repository.cpp`:
+     - В методе `batchUpdateRecipientKeys` внедрена группировка входящего вектора обновлений по `messageId` через `std::unordered_map`. Для каждого уникального сообщения блокировка `SELECT FOR UPDATE` и запись выполняются ровно 1 раз, сократив транзакции и обращения к диску в 2 раза при добавлении нескольких участников в группу.
+  3. В `backend/src/repository/user/user_repository.cpp`:
+     - Устаревший вывод в сырой поток `std::cerr` заменен на стандартизированный макрос `LOG_ERROR(...)` из `logger/logger.h`.
+  4. В `frontend/src/security/crypto/crypto.ts`:
+     - Внедрено in-memory кэширование `Map<string, CryptoKey>` (`privateKeyCache` и `publicKeyCache`) для импортированных RSA-ключей. Повторные ресурсоемкие операции WebCrypto `subtle.importKey` (парсинг PKCS#8 ASN.1) заменены на мгновенные $O(1)$ обращения к кэшу, устранив микрофризы интерфейса при открытии чатов с десятками сообщений.
+  5. В `frontend/src/security/crypto/useCrypto.ts`:
+     - Полностью удален мертвый неиспользуемый файл.
+  6. В `frontend/src/contexts/ChatContext.tsx`:
+     - Выделен универсальный типизированный хелпер `enrichMessage(...)`, устранивший 5 копипаст-блоков резолва авторов и статусов сообщений.
+     - Ликвидированы все хаки `as any` в подписках WebSocket (`chat.new_message`, `chat.created`, `chat.members_updated`, `chat.keys_synced`, `chat.message_ack`, `chat.message_read`, `chat.read`).
+     - Удалены костыли `(m as any).userId` в `addChatMembers`.
+  7. В `frontend/src/components/ChatWindow.tsx`:
+     - Оптимизирован цикл рендеринга `displayedMessages.map`: устранен избыточный поиск `activeChat.members?.find` на каждое сообщение и костыли `(m as any)`, используются предрасчитанные `msg.senderUsername` и `msg.isOutgoing`.
+  8. В `frontend/src/components/chat/ChatListItem.tsx`:
+     - Очищен доступ к полям участников без `(m as any).userId`.
+  9. В `frontend/src/services/api.ts`:
+     - В методе `getChats()` введен строгий интерфейс `RawChatMessage`, устранены все типы `(c.lastMessage as any)`.
+
 ## 6. Сводная таблица всех измененных файлов
 
 | Файл | Компонент | Фаза | Тип изменения | Описание |
@@ -709,16 +746,16 @@ ecipientKeys[userId] = wrappedKey в таблице messages.content.
 | `migrations/000002_add_encrypted_key_and_read_status.down.sql` | DB / Migrations | Фаза 3 | Новый | Откат миграции Фазы 3. |
 | `backend/src/security/crypto/crypto_service.h` | Backend / Crypto | Фаза 1 | Модификация | Расширение сигнатур `generateToken` и `verifyToken` параметрами секрета и времени жизни. |
 | `backend/src/security/crypto/crypto_service.cpp` | Backend / Crypto | Фаза 1 | Модификация | Реализация RFC 7519 JWT (HS256) через OpenSSL, Base64Url и константное сравнение `CRYPTO_memcmp`. |
-| `backend/src/repository/user/user_repository.h`, `.cpp` | Backend / Repo | Фазы 2, 3 | Модификация | Подключение к `ConnectionPool`, сохранение и выборка `encrypted_private_key`. |
+| `backend/src/repository/user/user_repository.h`, `.cpp` | Backend / Repo | Фазы 2, 3, 5 | Модификация | Подключение к `ConnectionPool`, сохранение и выборка `encrypted_private_key`, замена cerr на `LOG_ERROR`. |
 | `backend/src/service/auth/auth_service.h`, `.cpp` | Backend / Service | Фаза 3 | Модификация | Передача `encryptedPrivateKey` при регистрации и возврат в `AuthResult` при логине. |
 | `backend/src/transport/http/handlers/auth/auth_handler.cpp` | Backend / HTTP | Фаза 3 | Модификация | Парсинг и отдача `encryptedPrivateKey` в `/api/auth/register`, `/api/auth/login`, `/api/auth/me`. |
-| `backend/src/repository/message/message_repository.h`, `.cpp` | Backend / Repo | Фазы 2, 3, 5 | Модификация | Поле `isRead`, выборка `is_read`, атомарный метод `markMessagesAsRead`, транзакционный `batchUpdateRecipientKeys` (Key Sync). |
+| `backend/src/repository/message/message_repository.h`, `.cpp` | Backend / Repo | Фазы 2, 3, 5 | Модификация | Поле `isRead`, выборка `is_read`, атомарный метод `markMessagesAsRead`, транзакционный `batchUpdateRecipientKeys` с группировкой по `messageId`. |
 | `backend/src/service/chat/chat_service.h`, `.cpp` | Backend / Service | Фазы 1, 2, 3, 5 | Модификация | Методы `isUserInChat`, пагинация, `markMessagesAsRead`, `isGroupChat`, `addMembers`, `getChatMembers`. |
 | `backend/src/transport/http/router/http_router.h`, `.cpp` | Backend / HTTP | Фаза 4 | Модификация | Передача `WsConnectionManager` в HTTP-роутер и регистрацию чат-обработчиков. |
 | `backend/src/transport/http/handlers/chat/chat_handler.h`, `.cpp` | Backend / HTTP | Фазы 1, 2, 3, 4, 5 | Модификация | Ограничение `chat.created` группами, пагинация, WebSocket-бродкаст, эндпоинт `POST /api/chats/{chatId}/members`, проброс `senderUsername`. |
 | `backend/src/transport/ws/handlers/ws_message_handler.cpp` | Backend / WS | Фазы 1, 3, 4, 5 | Модификация | Проверка прав, обновление `is_read` в БД, рассылка `chat.message_read`, генерация ISO `createdAt`, резолв `senderUsername`. |
 | `backend/src/transport/ws/hub/ws_connection_manager.cpp` | Backend / WS | Фаза 5 | Модификация | Очистка устаревших связок пользователь-сокет при повторной авторизации с того же соединения. |
-| `backend/src/repository/chat/chat_repository.h`, `.cpp` | Backend / Repo | Фазы 2, 5 | Модификация | Пул соединений, дедупликация диалогов, фильтрация пустых чатов, методы `addMembers`, `isGroup`, `getChatMembers`. |
+| `backend/src/repository/chat/chat_repository.h`, `.cpp` | Backend / Repo | Фазы 2, 5 | Модификация | Пул соединений, дедупликация диалогов, фильтрация пустых чатов, методы `addMembers`, `isGroup`, `getChatMembers`, ликвидация N+1 в `getUserChats` (LATERAL JOIN). |
 | `backend/src/repository/connection_pool.h`, `.cpp` | Backend / Repo | Фаза 2 | Новый | Потокобезопасный пул соединений PostgreSQL с RAII-дескрипторами `ConnectionHandle`. |
 | `backend/src/main.cpp` | Backend / Main | Фазы 2, 4 | Модификация | Подключение `ConnectionPool`, healthcheck БД, конфигурируемый CORS, передача `wsManager` в `HttpRouter`. |
 | `backend/src/config/config.h`, `.cpp` | Backend / Config | Фаза 4 | Модификация | Поддержка переменной `CORS_ALLOWED_ORIGINS` и оптимизация логирования при наличии системных переменных. |
@@ -727,21 +764,22 @@ ecipientKeys[userId] = wrappedKey в таблице messages.content.
 | `scripts/prod_check.sh` | DevOps / Scripts | Фаза 4 | Новый | Bash-скрипт проверки состояния контейнеров, БД и доступности портов. |
 | `scripts/prod_check.ps1` | DevOps / Scripts | Фаза 4 | Новый | PowerShell-скрипт проверки состояния контейнеров, БД и доступности портов. |
 | `backend/tests/crypto/test_crypto.cpp` | Backend / Tests | Фаза 1 | Новый | Модульные тесты PBKDF2, JWT HS256, защиты от подделки и истечения срока токена. |
-| `frontend/src/security/crypto/crypto.ts` | Frontend / Crypto | Фаза 3 | Модификация | Методы `deriveKeyFromPassword` (PBKDF2), `encryptPrivateKey` и `decryptPrivateKey` (AES-GCM). |
+| `frontend/src/security/crypto/crypto.ts` | Frontend / Crypto | Фазы 3, 5 | Модификация | Методы `deriveKeyFromPassword` (PBKDF2), `encryptPrivateKey`, `decryptPrivateKey` (AES-GCM), кэш импорта ключей `privateKeyCache`/`publicKeyCache`. |
+| `frontend/src/security/crypto/useCrypto.ts` | Frontend / Crypto | Фаза 5 | Удаление | Удален неиспользуемый файл (мертвый код). |
 | `frontend/src/types/user.ts` | Frontend / Types | Фаза 3 | Модификация | Добавлено опциональное поле `encryptedPrivateKey?: string` в интерфейс `User`. |
 | `frontend/src/types/chat.ts` | Frontend / Types | Фаза 5 | Модификация | Удаление синтетического свойства `isSavedMessages` из интерфейса `Chat`. |
 | `frontend/src/types/api.ts` | Frontend / Types | Фазы 3, 4, 5 | Модификация | Поле `encryptedPrivateKey`, интерфейсы `AddMembersPayload`, `SyncKeysRequest`, сокет-события `chat.members_updated`, `chat.keys_synced`. |
 | `frontend/src/types/message.ts` | Frontend / Types | Фаза 1 | Модификация | Добавлено поле `recipientKeys?: Record<string, string>` в `EncryptedPayload`. |
-| `frontend/src/services/api.ts` | Frontend / API | Фазы 2, 3, 4, 5 | Модификация | Поддержка `encryptedPrivateKey`, пагинация, метод `markChatAsRead`, метод `addChatMembers`, `syncMessageRecipientKeys`, нормализация `senderUsername`. |
+| `frontend/src/services/api.ts` | Frontend / API | Фазы 2, 3, 4, 5 | Модификация | Поддержка `encryptedPrivateKey`, пагинация, метод `markChatAsRead`, `addChatMembers`, `syncMessageRecipientKeys`, типизация `RawChatMessage`. |
 | `frontend/src/components/auth/LoginForm.tsx` | Frontend / UI | Фазы 4, 5 | Модификация | Локализация ошибок (401), удаление демо-аккаунтов и моковых плейсхолдеров. |
 | `frontend/src/components/auth/RegisterForm.tsx` | Frontend / UI | Фазы 4, 5 | Модификация | Локализация ошибок (409) и удаление моковых плейсхолдеров. |
 | `frontend/src/services/websocket.ts` | Frontend / WS | Фазы 4, 5 | Модификация | Auth Gate (`auth_ack`), буферизация очереди, переподключение при смене токена, метод `isReady()`. |
 | `frontend/src/contexts/AuthContext.tsx` | Frontend / Context | Фазы 3, 5 | Модификация | Шифрование ключа при регистрации, восстановление при логине, явный `wsClient.disconnect()` при смене пользователя. |
-| `frontend/src/contexts/ChatContext.tsx` | Frontend / Context | Фазы 1, 3, 4, 5 | Модификация | Envelope E2EE, метод `addChatMembers`, синхронизация ключей истории (Key Re-wrapping), WebSocket-слушатели `chat.members_updated` и `chat.keys_synced`, удаление «Избранного», резолв `senderUsername`. |
+| `frontend/src/contexts/ChatContext.tsx` | Frontend / Context | Фазы 1, 3, 4, 5 | Модификация | Envelope E2EE, синхронизация ключей, типизированный хелпер `enrichMessage`, очистка от `as any` и дублирования логики. |
 | `frontend/src/components/layout/Sidebar.tsx` | Frontend / UI | Фаза 5 | Модификация | Удаление пункта меню «Избранное», иконки `Bookmark` и неиспользуемого `useChat`. |
 | `frontend/src/components/ChatList.tsx` | Frontend / UI | Фаза 5 | Модификация | Динамический поиск участников группы в PostgreSQL, опциональный выбор участников при создании группы. |
-| `frontend/src/components/chat/ChatListItem.tsx` | Frontend / UI | Фазы 4, 5 | Модификация | Защищенный доступ `chat.members || []`, удаление синтетического аватара и логики «Избранное», префикс автора в группах. |
-| `frontend/src/components/ChatWindow.tsx` | Frontend / UI | Фазы 4, 5 | Модификация | Кнопки и модальное окно `AddMembersModal` для добавления участников, список участников группы, проброс `senderUsername`. |
+| `frontend/src/components/chat/ChatListItem.tsx` | Frontend / UI | Фазы 4, 5 | Модификация | Защищенный доступ `chat.members || []`, нормализованные типы участников, префикс автора в группах. |
+| `frontend/src/components/ChatWindow.tsx` | Frontend / UI | Фазы 4, 5 | Модификация | Модальное окно `AddMembersModal`, список участников группы, оптимизированный цикл рендеринга сообщений без дублирующих поисков. |
 | `frontend/src/components/ErrorBoundary.tsx` | Frontend / UI | Фаза 4 | Новый | Telegram-styled перехватчик фатальных ошибок React-дерева с кнопкой восстановления. |
 | `frontend/src/App.tsx` | Frontend / Core | Фаза 4 | Модификация | Подключение `ErrorBoundary` на верхнем уровне приложения. |
 | `frontend/src/components/chat/MessageBubble.tsx` | Frontend / UI | Фазы 3, 5 | Модификация | Отображение двух зеленых галочек (`CheckCheck`), аватара с инициалами и цветного ника `@username` в группах. |

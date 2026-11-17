@@ -34,7 +34,7 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
   const lastMessageTime = lastMessage?.createdAt ? formatMessageTime(lastMessage.createdAt) : '';
   const effectiveSenderUsername =
     lastMessage?.senderUsername ||
-    chat.members?.find((m) => m.id === lastMessage?.senderId || (m as any).userId === lastMessage?.senderId)?.username;
+    chat.members?.find((m) => m.id === lastMessage?.senderId)?.username;
 
   return (
     <button

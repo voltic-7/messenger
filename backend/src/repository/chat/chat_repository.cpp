@@ -114,16 +114,28 @@ namespace database {
             auto connHandle = pool_->acquire();
             pqxx::work txn(*connHandle);
 
-            // Получаем список чатов, в которых состоит пользователь
             std::string chatQuery =
-                "SELECT c.id::text, c.is_group, c.name, c.created_at::text "
+                "SELECT c.id::text, c.is_group, c.name, c.created_at::text, "
+                "       lm.id::text AS last_msg_id, lm.sender_id::text AS last_msg_sender_id, "
+                "       COALESCE(lmu.username, '') AS last_msg_username, "
+                "       lm.content AS last_msg_content, lm.created_at::text AS last_msg_created_at, "
+                "       COALESCE(lm.is_read, FALSE) AS last_msg_is_read "
                 "FROM chats c "
                 "JOIN chat_members cm ON c.id = cm.chat_id "
+                "LEFT JOIN LATERAL ( "
+                "    SELECT m.id, m.sender_id, m.content, m.created_at, m.is_read "
+                "    FROM messages m "
+                "    WHERE m.chat_id = c.id "
+                "    ORDER BY m.created_at DESC "
+                "    LIMIT 1 "
+                ") lm ON TRUE "
+                "LEFT JOIN users lmu ON lm.sender_id = lmu.id "
                 "WHERE cm.user_id::text = $1 "
-                "  AND (c.is_group = TRUE OR EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.id)) "
+                "  AND (c.is_group = TRUE OR lm.id IS NOT NULL) "
                 "ORDER BY c.created_at DESC;";
 
             auto chatRows = txn.exec_params(chatQuery, userId);
+            std::unordered_map<std::string, size_t> chatIdToIndex;
 
             for (auto row : chatRows) {
                 ChatRecord chat;
@@ -132,40 +144,44 @@ namespace database {
                 chat.name = row["name"].is_null() ? "" : row["name"].as<std::string>();
                 chat.createdAt = row["created_at"].is_null() ? "" : row["created_at"].as<std::string>();
 
-                // Участники этого чата
+                if (!row["last_msg_id"].is_null()) {
+                    chat.lastMessageId = row["last_msg_id"].as<std::string>();
+                    chat.lastMessageSenderId = row["last_msg_sender_id"].is_null() ? "" : row["last_msg_sender_id"].as<std::string>();
+                    chat.lastMessageSenderUsername = row["last_msg_username"].is_null() ? "" : row["last_msg_username"].as<std::string>();
+                    chat.lastMessageContent = row["last_msg_content"].is_null() ? "" : row["last_msg_content"].as<std::string>();
+                    chat.lastMessageCreatedAt = row["last_msg_created_at"].is_null() ? "" : row["last_msg_created_at"].as<std::string>();
+                    chat.lastMessageIsRead = row["last_msg_is_read"].as<bool>();
+                }
+
+                chatIdToIndex[chat.id] = chats.size();
+                chats.push_back(chat);
+            }
+
+            if (!chats.empty()) {
                 std::string membersQuery =
-                    "SELECT u.id::text, u.username, u.public_key "
+                    "SELECT cm.chat_id::text, u.id::text, u.username, u.public_key "
                     "FROM users u "
                     "JOIN chat_members cm ON u.id = cm.user_id "
-                    "WHERE cm.chat_id::text = $1;";
+                    "WHERE cm.chat_id IN ( "
+                    "    SELECT c.id FROM chats c "
+                    "    JOIN chat_members cm2 ON c.id = cm2.chat_id "
+                    "    WHERE cm2.user_id::text = $1 "
+                    "      AND (c.is_group = TRUE OR EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.id)) "
+                    ") "
+                    "ORDER BY cm.joined_at ASC;";
 
-                auto memberRows = txn.exec_params(membersQuery, chat.id);
+                auto memberRows = txn.exec_params(membersQuery, userId);
                 for (auto mRow : memberRows) {
-                    ChatMemberInfo member;
-                    member.userId = mRow["id"].as<std::string>();
-                    member.username = mRow["username"].as<std::string>();
-                    member.publicKey = mRow["public_key"].is_null() ? "" : mRow["public_key"].as<std::string>();
-                    chat.members.push_back(member);
+                    std::string cId = mRow["chat_id"].as<std::string>();
+                    auto it = chatIdToIndex.find(cId);
+                    if (it != chatIdToIndex.end()) {
+                        ChatMemberInfo member;
+                        member.userId = mRow["id"].as<std::string>();
+                        member.username = mRow["username"].as<std::string>();
+                        member.publicKey = mRow["public_key"].is_null() ? "" : mRow["public_key"].as<std::string>();
+                        chats[it->second].members.push_back(member);
+                    }
                 }
-
-                // Последнее сообщение в чате (если есть)
-                std::string lastMsgQuery =
-                    "SELECT m.id::text, m.sender_id::text, COALESCE(u.username, '') AS username, "
-                    "       m.content, m.created_at::text, COALESCE(m.is_read, FALSE) AS is_read "
-                    "FROM messages m "
-                    "LEFT JOIN users u ON m.sender_id = u.id "
-                    "WHERE m.chat_id::text = $1 ORDER BY m.created_at DESC LIMIT 1;";
-                auto lastMsgRows = txn.exec_params(lastMsgQuery, chat.id);
-                if (!lastMsgRows.empty()) {
-                    chat.lastMessageId = lastMsgRows[0]["id"].as<std::string>();
-                    chat.lastMessageSenderId = lastMsgRows[0]["sender_id"].is_null() ? "" : lastMsgRows[0]["sender_id"].as<std::string>();
-                    chat.lastMessageSenderUsername = lastMsgRows[0]["username"].is_null() ? "" : lastMsgRows[0]["username"].as<std::string>();
-                    chat.lastMessageContent = lastMsgRows[0]["content"].is_null() ? "" : lastMsgRows[0]["content"].as<std::string>();
-                    chat.lastMessageCreatedAt = lastMsgRows[0]["created_at"].is_null() ? "" : lastMsgRows[0]["created_at"].as<std::string>();
-                    chat.lastMessageIsRead = lastMsgRows[0]["is_read"].as<bool>();
-                }
-
-                chats.push_back(chat);
             }
         } catch (const std::exception& e) {
             LOG_ERROR("[DB] Ошибка получения чатов пользователя {}: {}", userId, e.what());

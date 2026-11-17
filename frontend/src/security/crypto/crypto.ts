@@ -25,6 +25,9 @@ function base64Decode(base64: string): string {
 }
 
 export class CryptoService {
+  private static privateKeyCache = new Map<string, CryptoKey>();
+  private static publicKeyCache = new Map<string, CryptoKey>();
+
   // Converts ArrayBuffer to Base64 string
   static arrayBufferToBase64(buffer: ArrayBuffer | Uint8Array): string {
     const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
@@ -105,13 +108,16 @@ export class CryptoService {
 
   // Import RSA Public Key from PEM format
   static async importPublicKeyPem(pem: string): Promise<CryptoKey> {
+    const cached = this.publicKeyCache.get(pem);
+    if (cached) return cached;
+
     const subtle = getCryptoSubtle();
     const cleanBase64 = pem
       .replace(/-----BEGIN PUBLIC KEY-----/g, '')
       .replace(/-----END PUBLIC KEY-----/g, '')
       .replace(/\s+/g, '');
     const binaryDer = this.base64ToUint8Array(cleanBase64);
-    return await subtle.importKey(
+    const key = await subtle.importKey(
       'spki',
       binaryDer as unknown as BufferSource,
       {
@@ -121,17 +127,22 @@ export class CryptoService {
       true,
       ['encrypt', 'wrapKey']
     );
+    this.publicKeyCache.set(pem, key);
+    return key;
   }
 
   // Import RSA Private Key from PEM format
   static async importPrivateKeyPem(pem: string): Promise<CryptoKey> {
+    const cached = this.privateKeyCache.get(pem);
+    if (cached) return cached;
+
     const subtle = getCryptoSubtle();
     const cleanBase64 = pem
       .replace(/-----BEGIN PRIVATE KEY-----/g, '')
       .replace(/-----END PRIVATE KEY-----/g, '')
       .replace(/\s+/g, '');
     const binaryDer = this.base64ToUint8Array(cleanBase64);
-    return await subtle.importKey(
+    const key = await subtle.importKey(
       'pkcs8',
       binaryDer as unknown as BufferSource,
       {
@@ -141,6 +152,8 @@ export class CryptoService {
       true,
       ['decrypt', 'unwrapKey']
     );
+    this.privateKeyCache.set(pem, key);
+    return key;
   }
 
   // Generate and bundle user keypair representation

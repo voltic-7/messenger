@@ -314,18 +314,12 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
             </div>
           ) : displayedMessages.length > 0 ? (
             displayedMessages.map((msg) => {
-              const senderMember = activeChat.members?.find(
-                (m) => m.id === msg.senderId || (m as any).userId === msg.senderId
-              );
-              const effectiveUsername = msg.senderUsername || senderMember?.username;
-              const isOutgoing = msg.senderId === user?.id || (!!effectiveUsername && effectiveUsername === user?.username);
+              const effectiveUsername = msg.senderUsername || activeChat.members?.find((m) => m.id === msg.senderId)?.username;
+              const isOutgoing = msg.isOutgoing ?? (msg.senderId === user?.id || (!!effectiveUsername && effectiveUsername === user?.username));
               return (
                 <MessageBubble
                   key={msg.id}
-                  message={{
-                    ...msg,
-                    senderUsername: effectiveUsername,
-                  }}
+                  message={msg.senderUsername ? msg : { ...msg, senderUsername: effectiveUsername }}
                   isOutgoing={isOutgoing}
                   showSenderHeader={activeChat.isGroup}
                   onRetry={retryMessage}

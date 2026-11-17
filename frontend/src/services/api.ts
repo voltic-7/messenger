@@ -108,23 +108,34 @@ class ApiClient {
   }
 
   async getChats(): Promise<Chat[]> {
+    interface RawChatMessage extends Partial<Message> {
+      message_id?: string;
+      sender_id?: string;
+      sender_username?: string;
+      created_at?: string;
+      is_read?: boolean;
+    }
+
     const chats = await this.request<Chat[]>('/chats');
-    return chats.map((c) => ({
-      ...c,
-      lastMessage: c.lastMessage
-        ? {
-            ...c.lastMessage,
-            id: c.lastMessage.id || (c.lastMessage as any).message_id || '',
-            chatId: c.id,
-            senderId: c.lastMessage.senderId || (c.lastMessage as any).sender_id || '',
-            senderUsername: c.lastMessage.senderUsername || (c.lastMessage as any).sender_username || '',
-            content: c.lastMessage.content || c.lastMessage.encryptedContent || '',
-            encryptedContent: c.lastMessage.encryptedContent || c.lastMessage.content || '',
-            createdAt: c.lastMessage.createdAt || (c.lastMessage as any).created_at || '',
-            isRead: Boolean(c.lastMessage.isRead ?? (c.lastMessage as any).is_read ?? false),
-          }
-        : undefined,
-    }));
+    return chats.map((c) => {
+      const raw = c.lastMessage as RawChatMessage | undefined;
+      return {
+        ...c,
+        lastMessage: raw
+          ? {
+              ...raw,
+              id: raw.id || raw.message_id || '',
+              chatId: c.id,
+              senderId: raw.senderId || raw.sender_id || '',
+              senderUsername: raw.senderUsername || raw.sender_username || '',
+              content: raw.content || raw.encryptedContent || '',
+              encryptedContent: raw.encryptedContent || raw.content || '',
+              createdAt: raw.createdAt || raw.created_at || '',
+              isRead: Boolean(raw.isRead ?? raw.is_read ?? false),
+            }
+          : undefined,
+      };
+    });
   }
 
   async createChat(payload: CreateChatPayload): Promise<Chat> {
