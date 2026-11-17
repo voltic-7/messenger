@@ -73,8 +73,17 @@ namespace transport::http {
 
                         if (!c.lastMessageContent.empty()) {
                             item["lastMessage"] = {
+                                {"id", c.lastMessageId},
+                                {"senderId", c.lastMessageSenderId},
+                                {"sender_id", c.lastMessageSenderId},
+                                {"senderUsername", c.lastMessageSenderUsername},
+                                {"sender_username", c.lastMessageSenderUsername},
                                 {"content", c.lastMessageContent},
-                                {"createdAt", c.lastMessageCreatedAt}
+                                {"encryptedContent", c.lastMessageContent},
+                                {"createdAt", c.lastMessageCreatedAt},
+                                {"created_at", c.lastMessageCreatedAt},
+                                {"isRead", c.lastMessageIsRead},
+                                {"is_read", c.lastMessageIsRead}
                             };
                         }
 

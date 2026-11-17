@@ -150,12 +150,19 @@ namespace database {
 
                 // Последнее сообщение в чате (если есть)
                 std::string lastMsgQuery =
-                    "SELECT content, created_at::text FROM messages "
-                    "WHERE chat_id::text = $1 ORDER BY created_at DESC LIMIT 1;";
+                    "SELECT m.id::text, m.sender_id::text, COALESCE(u.username, '') AS username, "
+                    "       m.content, m.created_at::text, COALESCE(m.is_read, FALSE) AS is_read "
+                    "FROM messages m "
+                    "LEFT JOIN users u ON m.sender_id = u.id "
+                    "WHERE m.chat_id::text = $1 ORDER BY m.created_at DESC LIMIT 1;";
                 auto lastMsgRows = txn.exec_params(lastMsgQuery, chat.id);
                 if (!lastMsgRows.empty()) {
+                    chat.lastMessageId = lastMsgRows[0]["id"].as<std::string>();
+                    chat.lastMessageSenderId = lastMsgRows[0]["sender_id"].is_null() ? "" : lastMsgRows[0]["sender_id"].as<std::string>();
+                    chat.lastMessageSenderUsername = lastMsgRows[0]["username"].is_null() ? "" : lastMsgRows[0]["username"].as<std::string>();
                     chat.lastMessageContent = lastMsgRows[0]["content"].is_null() ? "" : lastMsgRows[0]["content"].as<std::string>();
                     chat.lastMessageCreatedAt = lastMsgRows[0]["created_at"].is_null() ? "" : lastMsgRows[0]["created_at"].as<std::string>();
+                    chat.lastMessageIsRead = lastMsgRows[0]["is_read"].as<bool>();
                 }
 
                 chats.push_back(chat);

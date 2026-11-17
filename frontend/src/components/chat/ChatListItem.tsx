@@ -2,6 +2,7 @@ import React from 'react';
 import { Chat } from '../../types';
 import { getInitials, getAvatarColors, formatMessageTime, truncate } from '../../utils/formatters';
 import { Users, Check, CheckCheck } from 'lucide-react';
+import { useAuth } from '../../contexts/AuthContext';
 
 interface ChatListItemProps {
   chat: Chat;
@@ -16,6 +17,7 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
   onClick,
   currentUserId,
 }) => {
+  const { user } = useAuth();
   const members = chat.members || [];
   const otherMember = members.find((m) => m.id !== currentUserId) || members[0];
   const displayName = chat.isGroup
@@ -24,8 +26,15 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
   const avatarColors = getAvatarColors(displayName);
 
   const lastMessage = chat.lastMessage;
-  const isLastMsgOutgoing = lastMessage?.senderId === currentUserId;
+  const isLastMsgOutgoing = Boolean(
+    (currentUserId && lastMessage?.senderId === currentUserId) ||
+    (user?.username && lastMessage?.senderUsername === user.username) ||
+    lastMessage?.isOutgoing
+  );
   const lastMessageTime = lastMessage?.createdAt ? formatMessageTime(lastMessage.createdAt) : '';
+  const effectiveSenderUsername =
+    lastMessage?.senderUsername ||
+    chat.members?.find((m) => m.id === lastMessage?.senderId || (m as any).userId === lastMessage?.senderId)?.username;
 
   return (
     <button
@@ -81,9 +90,9 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
                   </span>
                 )}
                 {/* Group message sender prefix */}
-                {chat.isGroup && !isLastMsgOutgoing && (lastMessage.senderUsername || chat.members?.find((m) => m.id === lastMessage.senderId || (m as any).userId === lastMessage.senderId)?.username) && (
+                {chat.isGroup && !isLastMsgOutgoing && effectiveSenderUsername && (
                   <span className="text-white/90 font-medium shrink-0">
-                    {lastMessage.senderUsername || chat.members?.find((m) => m.id === lastMessage.senderId || (m as any).userId === lastMessage.senderId)?.username}:
+                    {effectiveSenderUsername}:
                   </span>
                 )}
                 <span className={`truncate ${isActive ? 'text-white/90' : 'text-[#708499]'}`}>

@@ -19,8 +19,12 @@ namespace database {
         std::string name;
         std::string createdAt;
         std::vector<ChatMemberInfo> members;
+        std::string lastMessageId;
+        std::string lastMessageSenderId;
+        std::string lastMessageSenderUsername;
         std::string lastMessageContent;
         std::string lastMessageCreatedAt;
+        bool lastMessageIsRead{false};
     };
 
     class ChatRepository {

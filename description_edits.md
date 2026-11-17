@@ -37,6 +37,7 @@
    - [5.12. Group Management: Добавление участников в группу и опциональный выбор при создании](#512-group-management-добавление-участников-в-группу-и-опциональный-выбор-при-создании)
    - [5.13. Group Chat Sender Identity: Отображение имен и аватаров авторов в групповых чатах](#513-group-chat-sender-identity-отображение-имен-и-аватаров-авторов-в-групповых-чатах)
    - [5.14. Group History E2EE Key Sync & Graceful Fallback: Синхронизация сессионных ключей истории при добавлении участников](#514-group-history-e2ee-key-sync--graceful-fallback-синхронизация-сессионных-ключей-истории-при-добавлении-участников)
+   - [5.15. Group Last Message Preview: Отображение автора и расшифрованного текста в превью сайдбара](#515-group-last-message-preview-отображение-автора-и-расшифрованного-текста-в-превью-сайдбара)
 6. [Сводная таблица всех измененных файлов](#сводная-таблица-всех-измененных-файлов)
 7. [Инструкции по сборке и запуску тестов](#инструкции-по-сборке-и-запуску-тестов)
 
@@ -674,6 +675,31 @@ ecipientKeys[userId] = wrappedKey в таблице messages.content.
      - Для маркеров [E2EE_KEY_UNAVAILABLE] и [Зашифрованное E2EE сообщение] выводится защитный бейдж с иконкой Lock: 🔒 *«Сообщение отправлено до вашего вступления в группу»*.
   9. В frontend/src/components/chat/ChatListItem.tsx:
      - В сайдбаре для таких сообщений отображается статус *«Зашифрованное сообщение»*.
+
+### 5.15. Group Last Message Preview: Отображение автора и расшифрованного текста в превью сайдбара
+- **Цель:** Исключить отображение статуса «Зашифрованное сообщение» под заголовком группы при наличии расшифрованных сообщений в чате, гарантировать вывод актуального автора и текста последнего сообщения (например, `alfa: i am alfa`) как при загрузке страницы, так и в реальном времени.
+- **Затронутые файлы:**
+  - `backend/src/repository/chat/chat_repository.h`, `.cpp`
+  - `backend/src/transport/http/handlers/chat/chat_handler.cpp`
+  - `frontend/src/services/api.ts`
+  - `frontend/src/contexts/ChatContext.tsx`
+  - `frontend/src/components/chat/ChatListItem.tsx`
+- **Реализация:**
+  1. В `backend/src/repository/chat/chat_repository.h`, `.cpp`:
+     - В структуру `ChatRecord` добавлены поля `lastMessageId`, `lastMessageSenderId`, `lastMessageSenderUsername`, `lastMessageIsRead`.
+     - Запрос `lastMsgQuery` расширен выборкой `m.id, m.sender_id, u.username, m.content, m.created_at, m.is_read` с `LEFT JOIN users u`.
+  2. В `backend/src/transport/http/handlers/chat/chat_handler.cpp`:
+     - В `GET /api/chats` объект `lastMessage` дополнен полями `id`, `senderId`, `sender_id`, `senderUsername`, `sender_username`, `content`, `encryptedContent`, `isRead`.
+  3. В `frontend/src/services/api.ts`:
+     - В методе `getChats()` добавлена нормализация всех метаданных `lastMessage`.
+  4. В `frontend/src/contexts/ChatContext.tsx`:
+     - В `refreshChats`: извлечение и резолв `senderUsername` из состава участников `c.members` при расшифровке превью.
+     - В `useEffect` загрузки чатов: добавлена зависимость `keysData?.privateKeyPem` для гарантированной повторной расшифровки превью после восстановления RSA-ключей.
+     - В `loadChatMessages`: при загрузке сообщений активного чата поле `lastMessage` в `chats` синхронизируется с последним расшифрованным сообщением `processed[processed.length - 1]`.
+     - В `handleKeysSynced`: при получении события сокета `chat.keys_synced` превью `lastMessage` немедленно обновляется расшифрованным сообщением в реальном времени.
+  5. В `frontend/src/components/chat/ChatListItem.tsx`:
+     - Корректное определение автора сообщения через `effectiveSenderUsername` и проверка флага `isLastMsgOutgoing` (по `currentUserId`, `user.username` или `isOutgoing`).
+     - В групповых чатах отображается префикс автора в формате `{effectiveSenderUsername}: {content}`.
 
 ## 6. Сводная таблица всех измененных файлов
 

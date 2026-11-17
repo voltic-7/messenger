@@ -114,7 +114,14 @@ class ApiClient {
       lastMessage: c.lastMessage
         ? {
             ...c.lastMessage,
+            id: c.lastMessage.id || (c.lastMessage as any).message_id || '',
+            chatId: c.id,
+            senderId: c.lastMessage.senderId || (c.lastMessage as any).sender_id || '',
+            senderUsername: c.lastMessage.senderUsername || (c.lastMessage as any).sender_username || '',
             content: c.lastMessage.content || c.lastMessage.encryptedContent || '',
+            encryptedContent: c.lastMessage.encryptedContent || c.lastMessage.content || '',
+            createdAt: c.lastMessage.createdAt || (c.lastMessage as any).created_at || '',
+            isRead: Boolean(c.lastMessage.isRead ?? (c.lastMessage as any).is_read ?? false),
           }
         : undefined,
     }));

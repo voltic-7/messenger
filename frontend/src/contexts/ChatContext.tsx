@@ -247,12 +247,20 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const decryptedChats = await Promise.all(
         fetchedChats.map(async (c) => {
           if (c.lastMessage?.content) {
-            const dec = await decryptMessageContent(c.lastMessage.content);
+            const rawContent = c.lastMessage.encryptedContent || c.lastMessage.content;
+            const dec = await decryptMessageContent(rawContent);
+            const senderId = c.lastMessage.senderId || (c.lastMessage as any).sender_id;
+            const senderMember = c.members?.find((m) => m.id === senderId || (m as any).userId === senderId);
+            const resolvedSenderUsername = c.lastMessage.senderUsername || (c.lastMessage as any).sender_username || senderMember?.username;
             return {
               ...c,
               lastMessage: {
                 ...c.lastMessage,
+                senderId,
+                senderUsername: resolvedSenderUsername,
                 content: dec,
+                encryptedContent: rawContent,
+                isOutgoing: senderId === user.id || resolvedSenderUsername === user.username,
               },
             };
           }
@@ -276,7 +284,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setActiveChatId(null);
       setMessagesMap({});
     }
-  }, [user, refreshChats]);
+  }, [user, keysData?.privateKeyPem, refreshChats]);
 
   // Load and decrypt messages when active chat changes
   useEffect(() => {
@@ -314,9 +322,20 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             [activeChatId]: processed,
           }));
 
-          // Reset unread count for active chat
+          const latestMsg = processed.length > 0 ? processed[processed.length - 1] : undefined;
+
+          // Reset unread count for active chat and synchronize lastMessage with decrypted latest message
           setChats((prev) =>
-            prev.map((c) => (c.id === activeChatId ? { ...c, unreadCount: 0 } : c))
+            prev.map((c) => {
+              if (c.id === activeChatId) {
+                return {
+                  ...c,
+                  unreadCount: 0,
+                  ...(latestMsg ? { lastMessage: latestMsg } : {}),
+                };
+              }
+              return c;
+            })
           );
 
           // Mark incoming unread messages as read
@@ -462,6 +481,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ...prev,
           [targetChatId]: processed,
         }));
+
+        const latestMsg = processed.length > 0 ? processed[processed.length - 1] : undefined;
+        if (latestMsg) {
+          setChats((prev) =>
+            prev.map((c) =>
+              c.id === targetChatId ? { ...c, lastMessage: latestMsg } : c
+            )
+          );
+        }
       } catch (err) {
         console.warn('Failed to reload messages on chat.keys_synced:', err);
       }
