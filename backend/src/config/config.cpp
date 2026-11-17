@@ -101,6 +101,7 @@ AppConfig& InitConfig(const std::string& env_file_path) {
     g_config.server.ws_port = static_cast<uint16_t>(
         std::stoi(get_env_or_default(env_file, "WS_PORT", "8080"))
     );
+    g_config.server.cors_allowed_origins = get_env_or_default(env_file, "CORS_ALLOWED_ORIGINS", "*");
 
     // База данных (поддержка POSTGRES_* и DB_* для гибкости в Docker/локально)
     g_config.db.host = get_env_or_default(env_file, "DB_HOST", "localhost");

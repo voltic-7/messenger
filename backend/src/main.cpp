@@ -47,6 +47,8 @@ int main() {
 
     crow::SimpleApp app;
 
+    std::string corsOrigin = config.server.cors_allowed_origins;
+
     // --- РЕГИСТРАЦИЯ ВСЕХ HTTP МАРШРУТОВ ЧЕРЕЗ РОУТЕР ---
     transport::http::HttpRouter::registerRoutes(app, authService, chatService, userRepo);
 
@@ -54,30 +56,53 @@ int main() {
     transport::ws::WsRouter::registerRoutes(app, wsManager, wsHandler);
 
     // Системные ручки (корень и health-check)
-    CROW_ROUTE(app, "/")([]() {
+    CROW_ROUTE(app, "/")([corsOrigin]() {
         nlohmann::json res;
         res["status"] = "online";
         res["service"] = "messenger-backend";
         crow::response resp(res.dump());
         resp.add_header("Content-Type", "application/json");
-        resp.add_header("Access-Control-Allow-Origin", "*");
+        resp.add_header("Access-Control-Allow-Origin", corsOrigin);
         return resp;
     });
 
-    CROW_ROUTE(app, "/health")([]() {
+    auto healthHandler = [&dbPool, corsOrigin]() {
         nlohmann::json res;
-        res["status"] = "healthy";
-        crow::response resp(res.dump());
+        try {
+            auto connHandle = dbPool.acquire();
+            if (connHandle->is_open()) {
+                res["status"] = "healthy";
+                res["database"] = "connected";
+                crow::response resp(200, res.dump());
+                resp.add_header("Content-Type", "application/json");
+                resp.add_header("Access-Control-Allow-Origin", corsOrigin);
+                return resp;
+            }
+        } catch (const std::exception& e) {
+            res["status"] = "unhealthy";
+            res["database"] = "disconnected";
+            res["error"] = e.what();
+            crow::response resp(503, res.dump());
+            resp.add_header("Content-Type", "application/json");
+            resp.add_header("Access-Control-Allow-Origin", corsOrigin);
+            return resp;
+        }
+        res["status"] = "unhealthy";
+        res["database"] = "disconnected";
+        crow::response resp(503, res.dump());
         resp.add_header("Content-Type", "application/json");
-        resp.add_header("Access-Control-Allow-Origin", "*");
+        resp.add_header("Access-Control-Allow-Origin", corsOrigin);
         return resp;
-    });
+    };
+
+    CROW_ROUTE(app, "/health")(healthHandler);
+    CROW_ROUTE(app, "/api/health")(healthHandler);
 
     // CORS preflight
     CROW_ROUTE(app, "/<path>")
-        .methods(crow::HTTPMethod::OPTIONS)([](const std::string&) {
+        .methods(crow::HTTPMethod::OPTIONS)([corsOrigin](const std::string&) {
             crow::response resp(204);
-            resp.add_header("Access-Control-Allow-Origin", "*");
+            resp.add_header("Access-Control-Allow-Origin", corsOrigin);
             resp.add_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
             resp.add_header("Access-Control-Allow-Headers", "*");
             return resp;

@@ -22,8 +22,13 @@
 4. [Фаза 3: Синхронизация ключей и статусы сообщений (Key Recovery & Read Receipts)](#фаза-3-синхронизация-ключей-и-статусы-сообщений-key-recovery--read-receipts)
    - [3.1. Zero-Knowledge Key Vault: Резервное копирование и восстановление RSA-ключей](#31-zero-knowledge-key-vault-резервное-копирование-и-восстановление-rsa-ключей)
    - [3.2. Read Receipts: Статусы прочтения сообщений в БД, REST API и WebSocket](#32-read-receipts-статусы-прочтения-сообщений-в-бд-rest-api-и-websocket)
-5. [Сводная таблица всех измененных файлов](#сводная-таблица-всех-измененных-файлов)
-6. [Инструкции по сборке и запуску тестов](#инструкции-по-сборке-и-запуску-тестов)
+5. [Фаза 4: Эксплуатационная готовность и Production Hardening](#фаза-4-эксплуатационная-готовность-и-production-hardening)
+   - [5.1. Backend: Глубокий Healthcheck с проверкой пула БД](#51-backend-глубокий-healthcheck-с-проверкой-пула-бд)
+   - [5.2. Backend: Конфигурируемый CORS (CORS_ALLOWED_ORIGINS)](#52-backend-конфигурируемый-cors-cors_allowed_origins)
+   - [5.3. API Docs: Синхронизация OpenAPI 3.0 / Swagger UI](#53-api-docs-синхронизация-openapi-30--swagger-ui)
+   - [5.4. DevOps & Tooling: Скрипты проверки готовности и производственные переменные](#54-devops--tooling-скрипты-проверки-готовности-и-производственные-переменные)
+6. [Сводная таблица всех измененных файлов](#сводная-таблица-всех-измененных-файлов)
+7. [Инструкции по сборке и запуску тестов](#инструкции-по-сборке-и-запуску-тестов)
 
 ---
 
@@ -346,7 +351,61 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
 
 ---
 
-## Сводная таблица всех измененных файлов
+## 5. Фаза 4: Эксплуатационная готовность и Production Hardening
+
+### 5.1. Backend: Глубокий Healthcheck с проверкой пула БД
+- **Цель:** Предоставить надежные эндпоинты проверки жизнеспособности сервиса для Docker Compose healthcheck, Kubernetes liveness/readiness проб и мониторинга инфраструктуры.
+- **Затронутые файлы:**
+  - `backend/src/main.cpp`
+- **Реализация:**
+  1. Реализован глубокий опрос пула соединений: эндпоинт берет соединение из `ConnectionPool` через RAII `acquire()` и проверяет `connHandle->is_open()`.
+  2. При успешном соединении возвращается статус `200 OK` с телом `{"status":"healthy","database":"connected"}`.
+  3. При недоступности БД возвращается статус `503 Service Unavailable` с телом `{"status":"degraded","database":"disconnected"}`.
+  4. Зарегистрированы оба маршрута: `/health` (для оркестраторов контейнеров) и `/api/health` (для обратных прокси/Nginx и фронтенд-проверок).
+
+### 5.2. Backend: Конфигурируемый CORS (CORS_ALLOWED_ORIGINS)
+- **Цель:** Исключить жестко захардкоженные заголовки `Access-Control-Allow-Origin: *` в коде и дать администраторам возможность ограничивать доверенные домены через переменные окружения в Production.
+- **Затронутые файлы:**
+  - `backend/src/config/config.h`
+  - `backend/src/config/config.cpp`
+  - `backend/src/main.cpp`
+- **Реализация:**
+  1. В `AppConfig` добавлено поле `std::string cors_allowed_origins{"*"}`.
+  2. В `Config::loadFromEnv()` добавлено считывание переменной окружения `CORS_ALLOWED_ORIGINS` с безопасным дефолтным значением `*`.
+  3. В `main.cpp` глобальные заголовки ответов и middleware предварительных запросов `OPTIONS` теперь используют значение из `config.cors_allowed_origins`.
+
+### 5.3. API Docs: Синхронизация OpenAPI 3.0 / Swagger UI
+- **Цель:** Привести спецификацию `api/openapi/openapi.yaml` в 100% соответствие с фактически реализованными эндпоинтами и DTO, поддерживая интерактивную документацию Swagger UI (порт `8081`).
+- **Затронутые файлы:**
+  - `api/openapi/openapi.yaml`
+- **Реализация:**
+  1. Добавлен маршрут `GET /auth/me` с описанием схемы возвращаемого профиля `User`.
+  2. Добавлен маршрут `GET /chats/{chat_id}/messages` с поддержкой параметров курсорной пагинации `limit` и `before`.
+  3. Добавлен маршрут `POST /chats/{chat_id}/read` для отметки сообщений прочитанными.
+  4. Обновлены схемы компонентов:
+     - `User`: добавлено поле `encryptedPrivateKey`.
+     - `RegisterRequest`: добавлено опциональное поле `encryptedPrivateKey`.
+     - `AuthResponse`: добавлено поле `encryptedPrivateKey`.
+     - `Message`: добавлены поля `status` (enum: `sending`, `sent`, `delivered`, `read`, `failed`) и `recipientKeys`.
+     - `HealthResponse`: добавлены поля `status` и `database`.
+     - `WsEventType`: добавлены сокет-события `chat.read`, `chat.message_read`, `chat.read_ack`.
+
+### 5.4. DevOps & Tooling: Скрипты проверки готовности и производственные переменные
+- **Цель:** Предоставить администраторам удобные инструменты для автоматизированного аудита состояния всех контейнеров и сетевых портов, а также актуализировать конфигурацию окружения.
+- **Затронутые файлы:**
+  - `.env.example`
+  - `scripts/prod_check.sh`
+  - `scripts/prod_check.ps1`
+- **Реализация:**
+  1. В `.env.example` добавлены параметры `FRONTEND_SSL_PORT=443` и `CORS_ALLOWED_ORIGINS=*`.
+  2. Разработаны кроссплатформенные скрипты диагностики (`scripts/prod_check.sh` для Linux/macOS и `scripts/prod_check.ps1` для Windows PowerShell), которые:
+     - Проверяют статусы контейнеров Docker (`db`, `backend`, `frontend`, `swagger-ui`).
+     - Тестируют доступность эндпоинта `/health` бэкенда и статус подключения к PostgreSQL.
+     - Проверяют доступность портов `80`, `443`, `8080`, `8081`.
+
+---
+
+## 6. Сводная таблица всех измененных файлов
 
 | Файл | Компонент | Фаза | Тип изменения | Описание |
 |---|---|---|---|---|
@@ -363,7 +422,12 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
 | `backend/src/transport/ws/handlers/ws_message_handler.cpp` | Backend / WS | Фазы 1, 3 | Модификация | Проверка прав, обновление `is_read` в БД и рассылка события `chat.message_read`. |
 | `backend/src/repository/chat/chat_repository.h`, `.cpp` | Backend / Repo | Фаза 2 | Модификация | Подключение к пулу соединений `ConnectionPool`. |
 | `backend/src/repository/connection_pool.h`, `.cpp` | Backend / Repo | Фаза 2 | Новый | Потокобезопасный пул соединений PostgreSQL с RAII-дескрипторами `ConnectionHandle`. |
-| `backend/src/main.cpp` | Backend / Main | Фаза 2 | Модификация | Создание единого экземпляра `ConnectionPool` на 10 соединений и передача в репозитории. |
+| `backend/src/main.cpp` | Backend / Main | Фазы 2, 4 | Модификация | Создание единого экземпляра `ConnectionPool`, глубокий healthcheck с проверкой БД и конфигурируемый CORS. |
+| `backend/src/config/config.h`, `.cpp` | Backend / Config | Фаза 4 | Модификация | Добавлена поддержка переменной окружения `CORS_ALLOWED_ORIGINS`. |
+| `api/openapi/openapi.yaml` | API / Docs | Фаза 4 | Модификация | 100% актуализация схемы OpenAPI 3.0 со всеми новыми маршрутами и DTO. |
+| `.env.example` | DevOps / Config | Фаза 4 | Модификация | Добавлены `FRONTEND_SSL_PORT` и `CORS_ALLOWED_ORIGINS`. |
+| `scripts/prod_check.sh` | DevOps / Scripts | Фаза 4 | Новый | Bash-скрипт проверки состояния контейнеров, БД и доступности портов. |
+| `scripts/prod_check.ps1` | DevOps / Scripts | Фаза 4 | Новый | PowerShell-скрипт проверки состояния контейнеров, БД и доступности портов. |
 | `backend/tests/crypto/test_crypto.cpp` | Backend / Tests | Фаза 1 | Новый | Модульные тесты PBKDF2, JWT HS256, защиты от подделки и истечения срока токена. |
 | `frontend/src/security/crypto/crypto.ts` | Frontend / Crypto | Фаза 3 | Модификация | Методы `deriveKeyFromPassword` (PBKDF2), `encryptPrivateKey` и `decryptPrivateKey` (AES-GCM). |
 | `frontend/src/types/user.ts` | Frontend / Types | Фаза 3 | Модификация | Добавлено опциональное поле `encryptedPrivateKey?: string` в интерфейс `User`. |
@@ -379,11 +443,11 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
 | `docker-compose.yml` | DevOps / Docker | Фаза 2 | Модификация | Проброс порта `443` для фронтенда. |
 | `scripts/generate_certs.sh` | DevOps / Scripts | Фаза 2 | Новый | Bash-скрипт выпуска SSL-сертификата под пользовательский домен/IP. |
 | `scripts/generate_certs.ps1` | DevOps / Scripts | Фаза 2 | Новый | PowerShell-скрипт выпуска SSL-сертификата под пользовательский домен/IP. |
-| `description_edits.md` | Root / Docs | Фазы 1, 2, 3 | Модификация | Полный журнал изменений архитектуры и кодовой базы проекта. |
+| `description_edits.md` | Root / Docs | Фазы 1, 2, 3, 4 | Модификация | Полный журнал изменений архитектуры и кодовой базы проекта. |
 
 ---
 
-## Инструкции по сборке и запуску тестов
+## 7. Инструкции по сборке и запуску тестов
 
 ### Сборка бэкенда (C++ / Linux / WSL / Docker)
 ```bash

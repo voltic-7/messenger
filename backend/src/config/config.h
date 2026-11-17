@@ -9,6 +9,7 @@ struct ServerConfig {
     std::string host{"0.0.0.0"};
     uint16_t port{8080};
     uint16_t ws_port{8080};
+    std::string cors_allowed_origins{"*"};
 };
 
 struct DatabaseConfig {
