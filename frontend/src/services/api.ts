@@ -155,7 +155,7 @@ class ApiClient {
     }
 
     // 7. Get Messages for Chat
-    if (endpoint.startsWith('/chats/') && endpoint.endsWith('/messages') && method === 'GET') {
+    if (endpoint.startsWith('/chats/') && endpoint.includes('/messages') && method === 'GET') {
       const parts = endpoint.split('/');
       const chatId = parts[2];
       const messages = this.getMockMessages(chatId);
@@ -438,8 +438,12 @@ class ApiClient {
     });
   }
 
-  async getMessages(chatId: string): Promise<Message[]> {
-    const msgs = await this.request<Message[]>(`/chats/${chatId}/messages`);
+  async getMessages(chatId: string, limit: number = 50, before?: string): Promise<Message[]> {
+    const params = new URLSearchParams({ limit: limit.toString() });
+    if (before) {
+      params.append('before', before);
+    }
+    const msgs = await this.request<Message[]>(`/chats/${chatId}/messages?${params.toString()}`);
     return msgs.map((m) => ({
       ...m,
       content: m.content || m.encryptedContent || '',

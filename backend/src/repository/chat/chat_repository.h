@@ -2,6 +2,8 @@
 
 #include <string>
 #include <vector>
+#include <memory>
+#include "../connection_pool.h"
 
 namespace database {
 
@@ -23,6 +25,7 @@ namespace database {
 
     class ChatRepository {
     public:
+        explicit ChatRepository(ConnectionPool& pool);
         explicit ChatRepository(const std::string& connStr);
 
         // Создать новый чат между пользователями (сохраняет в chats и chat_members)
@@ -44,7 +47,7 @@ namespace database {
         std::vector<std::string> getChatMemberIds(const std::string& chatId);
 
     private:
-        std::string connStr_;
+        std::shared_ptr<ConnectionPool> pool_;
     };
 
 } // namespace database

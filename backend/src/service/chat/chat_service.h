@@ -20,7 +20,7 @@ namespace service {
         std::string saveMessage(const std::string& senderId, const std::string& chatId, const std::string& content);
 
         // Получение истории сообщений чата
-        std::vector<database::MessageModel> getChatHistory(const std::string& chatId, int limit = 50);
+        std::vector<database::MessageModel> getChatHistory(const std::string& chatId, int limit = 50, const std::string& beforeTimestamp = "");
 
         // Получение списка чатов пользователя
         std::vector<database::ChatRecord> getUserChats(const std::string& userId);

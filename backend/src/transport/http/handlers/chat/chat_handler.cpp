@@ -165,7 +165,22 @@ namespace transport::http {
                         return response;
                     }
 
-                    auto messages = chatService.getChatHistory(chatId);
+                    int limit = 50;
+                    if (const char* limitParam = req.url_params.get("limit")) {
+                        try {
+                            int parsed = std::stoi(limitParam);
+                            if (parsed > 0 && parsed <= 100) {
+                                limit = parsed;
+                            }
+                        } catch (...) {}
+                    }
+
+                    std::string before;
+                    if (const char* beforeParam = req.url_params.get("before")) {
+                        before = beforeParam;
+                    }
+
+                    auto messages = chatService.getChatHistory(chatId, limit, before);
 
                     json res = json::array();
                     for (const auto& msg : messages) {

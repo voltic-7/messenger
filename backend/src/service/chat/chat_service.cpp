@@ -18,8 +18,8 @@ namespace service {
         return messageRepo_.saveMessage(senderId, chatId, content);
     }
 
-    std::vector<database::MessageModel> ChatService::getChatHistory(const std::string& chatId, int limit) {
-        return messageRepo_.getMessagesForChat(chatId, limit);
+    std::vector<database::MessageModel> ChatService::getChatHistory(const std::string& chatId, int limit, const std::string& beforeTimestamp) {
+        return messageRepo_.getMessagesForChat(chatId, limit, beforeTimestamp);
     }
 
     std::vector<database::ChatRecord> ChatService::getUserChats(const std::string& userId) {

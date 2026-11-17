@@ -4,12 +4,16 @@
 
 namespace database {
 
-    MessageRepository::MessageRepository(const std::string& connStr) : connStr_(connStr) {}
+    MessageRepository::MessageRepository(ConnectionPool& pool)
+        : pool_(std::shared_ptr<ConnectionPool>(&pool, [](ConnectionPool*){})) {}
+
+    MessageRepository::MessageRepository(const std::string& connStr)
+        : pool_(std::make_shared<ConnectionPool>(connStr, 5)) {}
 
     std::string MessageRepository::saveMessage(const std::string& senderId, const std::string& chatId, const std::string& content) {
         try {
-            pqxx::connection conn(connStr_);
-            pqxx::work txn(conn);
+            auto connHandle = pool_->acquire();
+            pqxx::work txn(*connHandle);
 
             pqxx::result res;
             if (senderId.empty()) {
@@ -34,21 +38,40 @@ namespace database {
         }
     }
 
-    std::vector<MessageModel> MessageRepository::getMessagesForChat(const std::string& chatId, int limit) {
+    std::vector<MessageModel> MessageRepository::getMessagesForChat(const std::string& chatId, int limit, const std::string& beforeTimestamp) {
         std::vector<MessageModel> messages;
         try {
-            pqxx::connection conn(connStr_);
-            pqxx::work txn(conn);
+            auto connHandle = pool_->acquire();
+            pqxx::work txn(*connHandle);
 
-            std::string query =
-                "SELECT m.id::text, m.sender_id::text, COALESCE(u.username, 'Удаленный автор') AS username, "
-                "m.chat_id::text, m.content, m.created_at::text "
-                "FROM messages m "
-                "LEFT JOIN users u ON m.sender_id = u.id "
-                "WHERE m.chat_id::text = $1 "
-                "ORDER BY m.created_at ASC LIMIT $2;";
-
-            auto result = txn.exec_params(query, chatId, limit);
+            pqxx::result result;
+            if (beforeTimestamp.empty()) {
+                std::string query =
+                    "SELECT * FROM ("
+                    "  SELECT m.id::text, m.sender_id::text, COALESCE(u.username, 'Удаленный автор') AS username, "
+                    "         m.chat_id::text, m.content, m.created_at::text "
+                    "  FROM messages m "
+                    "  LEFT JOIN users u ON m.sender_id = u.id "
+                    "  WHERE m.chat_id::text = $1 "
+                    "  ORDER BY m.created_at DESC "
+                    "  LIMIT $2"
+                    ") sub "
+                    "ORDER BY sub.created_at ASC;";
+                result = txn.exec_params(query, chatId, limit);
+            } else {
+                std::string query =
+                    "SELECT * FROM ("
+                    "  SELECT m.id::text, m.sender_id::text, COALESCE(u.username, 'Удаленный автор') AS username, "
+                    "         m.chat_id::text, m.content, m.created_at::text "
+                    "  FROM messages m "
+                    "  LEFT JOIN users u ON m.sender_id = u.id "
+                    "  WHERE m.chat_id::text = $1 AND m.created_at < $3::timestamptz "
+                    "  ORDER BY m.created_at DESC "
+                    "  LIMIT $2"
+                    ") sub "
+                    "ORDER BY sub.created_at ASC;";
+                result = txn.exec_params(query, chatId, limit, beforeTimestamp);
+            }
 
             for (auto row : result) {
                 MessageModel msg;
@@ -61,7 +84,7 @@ namespace database {
                 messages.push_back(msg);
             }
         } catch (const std::exception& e) {
-            LOG_ERROR("[DB] Ошибка получения истории сообщений для чата {}: {}", chatId, e.what());
+            LOG_ERROR("[DB] Ошибка получения сообщений из БД: {}", e.what());
         }
         return messages;
     }

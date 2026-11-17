@@ -2,6 +2,7 @@
 #include "config/config.h"
 #include "security/keys/key_manager.h"
 
+#include "repository/connection_pool.h"
 #include "repository/user/user_repository.h"
 #include "repository/chat/chat_repository.h"
 #include "repository/message/message_repository.h"
@@ -29,10 +30,12 @@ int main() {
 
     std::string dbConnStr = config.db.get_connection_string();
 
+    database::ConnectionPool dbPool(dbConnStr, 10);
+
     // Репозитории
-    database::UserRepository userRepo(dbConnStr);
-    database::ChatRepository chatRepo(dbConnStr);
-    database::MessageRepository messageRepo(dbConnStr);
+    database::UserRepository userRepo(dbPool);
+    database::ChatRepository chatRepo(dbPool);
+    database::MessageRepository messageRepo(dbPool);
 
     // Сервисы
     service::AuthService authService(userRepo);

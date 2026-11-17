@@ -4,12 +4,16 @@
 
 namespace database {
 
-    ChatRepository::ChatRepository(const std::string& connStr) : connStr_(connStr) {}
+    ChatRepository::ChatRepository(ConnectionPool& pool)
+        : pool_(std::shared_ptr<ConnectionPool>(&pool, [](ConnectionPool*){})) {}
+
+    ChatRepository::ChatRepository(const std::string& connStr)
+        : pool_(std::make_shared<ConnectionPool>(connStr, 5)) {}
 
     std::string ChatRepository::createChat(const std::vector<std::string>& userIds, bool isGroup, const std::string& name) {
         try {
-            pqxx::connection conn(connStr_);
-            pqxx::work txn(conn);
+            auto connHandle = pool_->acquire();
+            pqxx::work txn(*connHandle);
 
             bool isGroupActual = isGroup || (userIds.size() > 2);
             pqxx::result res;
@@ -52,8 +56,8 @@ namespace database {
 
     void ChatRepository::addMember(const std::string& chatId, const std::string& userId) {
         try {
-            pqxx::connection conn(connStr_);
-            pqxx::work txn(conn);
+            auto connHandle = pool_->acquire();
+            pqxx::work txn(*connHandle);
 
             txn.exec_params(
                 "INSERT INTO chat_members (chat_id, user_id, joined_at) VALUES ($1::uuid, $2::uuid, NOW()) ON CONFLICT DO NOTHING;",
@@ -69,8 +73,8 @@ namespace database {
     std::vector<ChatRecord> ChatRepository::getUserChats(const std::string& userId) {
         std::vector<ChatRecord> chats;
         try {
-            pqxx::connection conn(connStr_);
-            pqxx::work txn(conn);
+            auto connHandle = pool_->acquire();
+            pqxx::work txn(*connHandle);
 
             // Получаем список чатов, в которых состоит пользователь
             std::string chatQuery =
@@ -125,8 +129,8 @@ namespace database {
 
     bool ChatRepository::isMember(const std::string& chatId, const std::string& userId) {
         try {
-            pqxx::connection conn(connStr_);
-            pqxx::work txn(conn);
+            auto connHandle = pool_->acquire();
+            pqxx::work txn(*connHandle);
 
             auto res = txn.exec_params(
                 "SELECT 1 FROM chat_members WHERE chat_id::text = $1 AND user_id::text = $2;",
@@ -141,8 +145,8 @@ namespace database {
 
     bool ChatRepository::chatExists(const std::string& chatId) {
         try {
-            pqxx::connection conn(connStr_);
-            pqxx::work txn(conn);
+            auto connHandle = pool_->acquire();
+            pqxx::work txn(*connHandle);
 
             auto res = txn.exec_params(
                 "SELECT 1 FROM chats WHERE id::text = $1;",
@@ -158,8 +162,8 @@ namespace database {
     std::vector<std::string> ChatRepository::getChatMemberIds(const std::string& chatId) {
         std::vector<std::string> memberIds;
         try {
-            pqxx::connection conn(connStr_);
-            pqxx::work txn(conn);
+            auto connHandle = pool_->acquire();
+            pqxx::work txn(*connHandle);
 
             auto rows = txn.exec_params(
                 "SELECT user_id::text FROM chat_members WHERE chat_id::text = $1;",

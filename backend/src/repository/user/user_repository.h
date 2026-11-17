@@ -4,7 +4,9 @@
 #include <optional>
 #include <vector>
 #include <cstdint>
+#include <memory>
 #include <pqxx/pqxx>
+#include "../connection_pool.h"
 
 namespace database {
 
@@ -18,9 +20,10 @@ namespace database {
 
     class UserRepository {
     private:
-        std::string connectionString_;
+        std::shared_ptr<ConnectionPool> pool_;
 
     public:
+        explicit UserRepository(ConnectionPool& pool);
         explicit UserRepository(std::string connStr);
 
         // Регистрация нового пользователя (сохранение хеша пароля и ключа, опционально возвращает id)
@@ -37,4 +40,3 @@ namespace database {
     };
 
 } // namespace database
-

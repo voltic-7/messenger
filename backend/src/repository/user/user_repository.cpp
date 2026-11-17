@@ -3,18 +3,21 @@
 
 namespace database {
 
+UserRepository::UserRepository(ConnectionPool& pool)
+    : pool_(std::shared_ptr<ConnectionPool>(&pool, [](ConnectionPool*){})) {}
+
 UserRepository::UserRepository(std::string connStr)
-    : connectionString_(std::move(connStr)) {}
+    : pool_(std::make_shared<ConnectionPool>(std::move(connStr), 5)) {}
 
 bool UserRepository::createUser(const std::string& username, const std::string& passwordHash, const std::string& publicKey, std::string* outUserId) {
     try {
-        pqxx::connection C(connectionString_);
-        if (!C.is_open()) {
-            std::cerr << "Can't open database: " << C.dbname() << std::endl;
+        auto connHandle = pool_->acquire();
+        if (!connHandle->is_open()) {
+            std::cerr << "Can't open database: " << connHandle->dbname() << std::endl;
             return false;
         }
 
-        pqxx::work W(C);
+        pqxx::work W(*connHandle);
 
         pqxx::result R = W.exec_params(
             "INSERT INTO users (username, password_hash, public_key) VALUES ($1, $2, $3) RETURNING id::text;",
@@ -35,8 +38,8 @@ bool UserRepository::createUser(const std::string& username, const std::string& 
 
 std::optional<UserRecord> UserRepository::findByUsername(const std::string& username) {
     try {
-        pqxx::connection C(connectionString_);
-        pqxx::work W(C);
+        auto connHandle = pool_->acquire();
+        pqxx::work W(*connHandle);
 
         pqxx::result R = W.exec_params(
             "SELECT id::text, username, password_hash, public_key, created_at::text FROM users WHERE username = $1;",
@@ -64,8 +67,8 @@ std::optional<UserRecord> UserRepository::findByUsername(const std::string& user
 
 std::optional<UserRecord> UserRepository::findById(const std::string& id) {
     try {
-        pqxx::connection C(connectionString_);
-        pqxx::work W(C);
+        auto connHandle = pool_->acquire();
+        pqxx::work W(*connHandle);
 
         pqxx::result R = W.exec_params(
             "SELECT id::text, username, password_hash, public_key, created_at::text FROM users WHERE id::text = $1;",
@@ -94,8 +97,8 @@ std::optional<UserRecord> UserRepository::findById(const std::string& id) {
 std::vector<UserRecord> UserRepository::searchUsers(const std::string& query) {
     std::vector<UserRecord> users;
     try {
-        pqxx::connection C(connectionString_);
-        pqxx::work W(C);
+        auto connHandle = pool_->acquire();
+        pqxx::work W(*connHandle);
 
         pqxx::result R;
         if (query.empty()) {
@@ -123,4 +126,3 @@ std::vector<UserRecord> UserRepository::searchUsers(const std::string& query) {
 }
 
 } // namespace database
-
