@@ -68,12 +68,13 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
 
   // Chat display details
   const isSavedMessages = activeChat.isSavedMessages || activeChat.id === 'saved-messages';
-  const otherMember = activeChat.members.find((m) => m.id !== user?.id) || activeChat.members[0];
+  const members = activeChat.members || [];
+  const otherMember = members.find((m) => m.id !== user?.id) || members[0];
   const displayName = isSavedMessages
     ? 'Избранное'
     : activeChat.isGroup
     ? activeChat.name || 'Групповой чат'
-    : otherMember?.username || 'Чат';
+    : otherMember?.username || activeChat.name || 'Чат';
   const avatarColors = getAvatarColors(displayName);
 
   // Filter messages in chat if searching
@@ -129,7 +130,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
                 {isSavedMessages ? (
                   <span className="text-[#3390ec]">сохранённые сообщения</span>
                 ) : activeChat.isGroup ? (
-                  <span className="text-[#708499]">{activeChat.members.length} участников</span>
+                  <span className="text-[#708499]">{(activeChat.members || []).length} участников</span>
                 ) : (
                   <span className="text-[#708499]">@{otherMember?.username || 'user'}</span>
                 )}

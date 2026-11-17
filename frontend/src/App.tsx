@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ChatProvider } from './contexts/ChatContext';
 import { Auth } from './components/Auth';
 import { MainLayout } from './components/layout/MainLayout';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 const MessengerContent: React.FC = () => {
   const { user, isLoading } = useAuth();
@@ -37,9 +38,11 @@ const MessengerContent: React.FC = () => {
 
 export const App: React.FC = () => {
   return (
-    <AuthProvider>
-      <MessengerContent />
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <MessengerContent />
+      </AuthProvider>
+    </ErrorBoundary>
   );
 };
 

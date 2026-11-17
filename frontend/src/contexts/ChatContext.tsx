@@ -76,7 +76,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         // 1. Direct 1-on-1 Chat Hybrid Encryption
         if (!targetChat.isGroup && !isSaved) {
-          const otherMember = targetChat.members.find((m) => m.id !== user?.id) || targetChat.members[0];
+          const members = targetChat.members || [];
+          const otherMember = members.find((m) => m.id !== user?.id) || members[0];
           let recipientPubKeyPem = otherMember?.publicKey || null;
 
           if (!recipientPubKeyPem && otherMember?.id) {
@@ -120,7 +121,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const aesPayload: EncryptedPayload = JSON.parse(aesSerialized);
           const recipientKeys: Record<string, string> = {};
 
-          for (const member of targetChat.members) {
+          for (const member of (targetChat.members || [])) {
             let pubKeyPem: string | null | undefined = member.publicKey;
             if (!pubKeyPem && member.id) {
               pubKeyPem = await api.getUserPublicKey(member.id);
@@ -630,7 +631,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const existing = chats.find(
         (c) =>
           !c.isGroup &&
-          c.members.some((m) => m.id === targetUser.id || m.username === targetUser.username)
+          (c.members || []).some((m) => m.id === targetUser.id || m.username === targetUser.username)
       );
       if (existing) {
         setActiveChatId(existing.id);
@@ -643,9 +644,22 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
 
       const newChat = await api.createChat(payload);
-      setChats((prev) => [newChat, ...prev]);
-      setActiveChatId(newChat.id);
-      return newChat;
+      const fullChat: Chat = {
+        ...newChat,
+        isGroup: false,
+        name: newChat.name || targetUser.username,
+        members: (newChat.members && newChat.members.length > 0)
+          ? newChat.members
+          : [user, targetUser],
+        unreadCount: newChat.unreadCount ?? 0,
+      };
+
+      setChats((prev) => {
+        const withoutNew = prev.filter((c) => c.id !== fullChat.id);
+        return [fullChat, ...withoutNew];
+      });
+      setActiveChatId(fullChat.id);
+      return fullChat;
     },
     [user, chats]
   );
@@ -661,9 +675,22 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
 
       const newChat = await api.createChat(payload);
-      setChats((prev) => [newChat, ...prev]);
-      setActiveChatId(newChat.id);
-      return newChat;
+      const fullChat: Chat = {
+        ...newChat,
+        isGroup: true,
+        name: newChat.name || name,
+        members: (newChat.members && newChat.members.length > 0)
+          ? newChat.members
+          : [user],
+        unreadCount: newChat.unreadCount ?? 0,
+      };
+
+      setChats((prev) => {
+        const withoutNew = prev.filter((c) => c.id !== fullChat.id);
+        return [fullChat, ...withoutNew];
+      });
+      setActiveChatId(fullChat.id);
+      return fullChat;
     },
     [user]
   );
@@ -683,7 +710,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return chats.filter((c) => {
       const chatName = c.isGroup
         ? c.name?.toLowerCase() || ''
-        : c.members.find((m) => m.id !== user?.id)?.username?.toLowerCase() || '';
+        : (c.members || []).find((m) => m.id !== user?.id)?.username?.toLowerCase() || '';
       return (
         chatName.includes(q) ||
         (c.lastMessage?.content && c.lastMessage.content.toLowerCase().includes(q))

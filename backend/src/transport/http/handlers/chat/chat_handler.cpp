@@ -128,6 +128,28 @@ namespace transport::http {
                     res["is_group"] = isGroup;
                     res["name"] = name;
                     res["status"] = "success";
+                    res["members"] = json::array();
+
+                    if (!currentUserId.empty()) {
+                        auto userChats = chatService.getUserChats(currentUserId);
+                        for (const auto& c : userChats) {
+                            if (c.id == chatId) {
+                                json members = json::array();
+                                for (const auto& m : c.members) {
+                                    members.push_back({
+                                        {"id", m.userId},
+                                        {"userId", m.userId},
+                                        {"username", m.username},
+                                        {"publicKey", m.publicKey}
+                                    });
+                                }
+                                res["members"] = members;
+                                res["createdAt"] = c.createdAt;
+                                res["created_at"] = c.createdAt;
+                                break;
+                            }
+                        }
+                    }
 
                     crow::response response(crow::status::CREATED, res.dump());
                     response.add_header("Content-Type", "application/json");

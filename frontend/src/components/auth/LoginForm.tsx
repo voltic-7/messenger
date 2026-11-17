@@ -36,14 +36,12 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, onSwitchToRegis
       await login({ username, password });
       onSuccess?.();
     } catch (err: unknown) {
-      const errorMsg = err instanceof Error ? err.message : 'Ошибка аутентификации';
+      let errorMsg = err instanceof Error ? err.message : 'Ошибка аутентификации';
+      if (errorMsg === 'Invalid username or password') {
+        errorMsg = 'Неверное имя пользователя или пароль';
+      }
       setErrors({ general: errorMsg });
     }
-  };
-
-  const handleDemoFill = (demoUser: string) => {
-    setUsername(demoUser);
-    setPassword('secret123');
   };
 
   return (
@@ -91,23 +89,6 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, onSwitchToRegis
         <Button type="submit" variant="primary" className="w-full text-[15px]" isLoading={isLoading}>
           Войти
         </Button>
-      </div>
-
-      {/* Demo Credentials Helper */}
-      <div className="pt-3 border-t border-[#101921]">
-        <p className="text-[11px] text-[#708499] mb-2">Быстрый вход (демо-аккаунты):</p>
-        <div className="flex flex-wrap gap-2">
-          {['alex_sec', 'elena_crypto', 'dmitry_dev'].map((u) => (
-            <button
-              key={u}
-              type="button"
-              onClick={() => handleDemoFill(u)}
-              className="text-[11px] px-2.5 py-1 bg-[#242f3d] hover:bg-[#202b36] text-[#f5f5f5] rounded-lg transition-colors border border-[#101921] cursor-pointer"
-            >
-              @{u}
-            </button>
-          ))}
-        </div>
       </div>
 
       <div className="text-center pt-2">

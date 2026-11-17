@@ -1,8 +1,6 @@
 import {
-  Message,
   WsEventPacket,
   WsEventType,
-  WsMessagePayload,
 } from '../types';
 
 type EventHandler<T = unknown> = (data: T) => void;
@@ -12,13 +10,11 @@ class WebSocketClient {
   private listeners: Map<WsEventType, Set<EventHandler<any>>> = new Map();
   private connectionListeners: Set<(connected: boolean) => void> = new Set();
   private reconnectAttempts = 0;
-  private maxReconnectAttempts = 5;
   private reconnectTimeout: number | null = null;
   private pingInterval: number | null = null;
   private isConnected = false;
   private token: string | null = null;
   private messageQueue: WsEventPacket[] = [];
-  private isSimulatedMode = false;
 
   constructor() {
     this.listeners = new Map();
@@ -46,7 +42,6 @@ class WebSocketClient {
       ws.onopen = () => {
         this.isConnected = true;
         this.reconnectAttempts = 0;
-        this.isSimulatedMode = false;
         this.notifyConnection(true);
         this.startHeartbeat();
         this.flushQueue();
@@ -84,19 +79,12 @@ class WebSocketClient {
     this.stopHeartbeat();
     this.notifyConnection(false);
 
-    if (this.reconnectAttempts < this.maxReconnectAttempts) {
-      this.reconnectAttempts++;
-      const delay = Math.min(1000 * Math.pow(2, this.reconnectAttempts), 10000);
-      if (this.reconnectTimeout) clearTimeout(this.reconnectTimeout);
-      this.reconnectTimeout = window.setTimeout(() => {
-        this.connect();
-      }, delay);
-    } else {
-      // Switch to simulated real-time mode for standalone client demo
-      this.isSimulatedMode = true;
-      this.isConnected = true;
-      this.notifyConnection(true);
-    }
+    this.reconnectAttempts++;
+    const delay = Math.min(1000 * Math.pow(2, Math.min(this.reconnectAttempts, 5)), 10000);
+    if (this.reconnectTimeout) clearTimeout(this.reconnectTimeout);
+    this.reconnectTimeout = window.setTimeout(() => {
+      this.connect();
+    }, delay);
   }
 
   private startHeartbeat() {
@@ -125,11 +113,6 @@ class WebSocketClient {
   }
 
   private rawSend(packet: WsEventPacket) {
-    if (this.isSimulatedMode) {
-      this.handleSimulatedPacket(packet);
-      return;
-    }
-
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify(packet));
     } else {
@@ -144,42 +127,6 @@ class WebSocketClient {
       timestamp: new Date().toISOString(),
     };
     this.rawSend(packet);
-  }
-
-  // Simulated Echo & Bot interaction for test mode
-  private handleSimulatedPacket(packet: WsEventPacket) {
-    if (packet.type === 'message') {
-      const msgPayload = packet.payload as WsMessagePayload;
-
-      // Echo message ack
-      setTimeout(() => {
-        this.emit('message_ack', { clientMsgId: msgPayload.clientMsgId, status: 'delivered' });
-      }, 300);
-
-      // If chatting with alex_sec or security_bot, trigger intelligent bot response
-      setTimeout(() => {
-        const botResponses = [
-          'Сообщение успешно доставлено.',
-          'Принято! Ответ получен.',
-          'Сообщение прочитано и обработано.',
-        ];
-        const text = botResponses[Math.floor(Math.random() * botResponses.length)];
-
-        const simulatedMsg: Message = {
-          id: 'mock-bot-' + Date.now(),
-          chatId: msgPayload.chatId,
-          senderId: 'u-1',
-          senderUsername: 'alex_sec',
-          content: text,
-          createdAt: new Date().toISOString(),
-          isRead: false,
-          status: 'sent',
-          isOutgoing: false,
-        };
-
-        this.emit('message', simulatedMsg);
-      }, 1000);
-    }
   }
 
   on<T = unknown>(type: WsEventType, handler: EventHandler<T>): () => void {

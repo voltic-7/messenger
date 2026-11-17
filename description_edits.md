@@ -27,6 +27,8 @@
    - [5.2. Backend: Конфигурируемый CORS (CORS_ALLOWED_ORIGINS)](#52-backend-конфигурируемый-cors-cors_allowed_origins)
    - [5.3. API Docs: Синхронизация OpenAPI 3.0 / Swagger UI](#53-api-docs-синхронизация-openapi-30--swagger-ui)
    - [5.4. DevOps & Tooling: Скрипты проверки готовности и производственные переменные](#54-devops--tooling-скрипты-проверки-готовности-и-производственные-переменные)
+   - [5.5. Frontend Security: Устранение обхода аутентификации (Удаление Mock-режима)](#55-frontend-security-устранение-обхода-аутентификации-удаление-mock-режима)
+   - [5.6. UI/UX & Robustness: Устранение вылета в фиолетовый экран при создании чата](#56-uiux--robustness-устранение-вылета-в-фиолетовый-экран-при-создании-чата)
 6. [Сводная таблица всех измененных файлов](#сводная-таблица-всех-измененных-файлов)
 7. [Инструкции по сборке и запуску тестов](#инструкции-по-сборке-и-запуску-тестов)
 
@@ -394,6 +396,8 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
 - **Цель:** Предоставить администраторам удобные инструменты для автоматизированного аудита состояния всех контейнеров и сетевых портов, а также актуализировать конфигурацию окружения.
 - **Затронутые файлы:**
   - `.env.example`
+  - `docker-compose.yml`
+  - `backend/src/config/config.cpp`
   - `scripts/prod_check.sh`
   - `scripts/prod_check.ps1`
 - **Реализация:**
@@ -402,6 +406,38 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
      - Проверяют статусы контейнеров Docker (`db`, `backend`, `frontend`, `swagger-ui`).
      - Тестируют доступность эндпоинта `/health` бэкенда и статус подключения к PostgreSQL.
      - Проверяют доступность портов `80`, `443`, `8080`, `8081`.
+  3. В `docker-compose.yml` в секцию `backend` добавлена директива `env_file: - .env` и проброшена переменная `CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-*}`.
+  4. В `backend/src/config/config.cpp` оптимизировано логирование отсутствия файла `.env`: при наличии системных переменных окружения (в Docker/k8s) лог пишется на уровне `INFO`, предотвращая ложные срабатывания `WARN`.
+
+### 5.5. Frontend Security: Устранение обхода аутентификации (Удаление Mock-режима)
+- **Цель:** Исключить возможность несанкционированного входа в приложение без валидации учетных данных через реальный C++ бэкенд и PostgreSQL.
+- **Затронутые файлы:**
+  - `frontend/src/services/api.ts`
+  - `frontend/src/services/websocket.ts`
+  - `frontend/src/components/auth/LoginForm.tsx`
+  - `frontend/src/components/auth/RegisterForm.tsx`
+- **Реализация:**
+  1. В `frontend/src/services/api.ts` удалены флаг `isMockMode`, метод `handleMockFallback` и вся генерация синтетических сущностей на клиенте.
+  2. Метод `request()` при `!response.ok` теперь напрямую извлекает ошибку от сервера (`errorData.error`) и выбрасывает исключение без подмены данных.
+  3. В методах `login()` и `register()` удален перехват ошибок: статус `401 Unauthorized` и `409 Conflict` теперь корректно передаются на уровень компонентов форм.
+  4. В `LoginForm.tsx` добавлена локализация ошибки (`Неверное имя пользователя или пароль`) и удален вводящий в заблуждение блок фиктивных демо-аккаунтов.
+  5. В `RegisterForm.tsx` добавлена локализация ошибок (`Пользователь с таким именем уже существует`, `Некорректный RSA публичный ключ`).
+  6. В `websocket.ts` удален `isSimulatedMode` и генерация фейковых сообщений от ботов.
+
+### 5.6. UI/UX & Robustness: Устранение вылета в фиолетовый экран при создании чата
+- **Цель:** Устранить критический сбой React (падение в фоновые обои при отсутствии `chat.members`) при поиске и выборе нового собеседника в модальном окне «Новый диалог».
+- **Затронутые файлы:**
+  - `backend/src/transport/http/handlers/chat/chat_handler.cpp`
+  - `frontend/src/contexts/ChatContext.tsx`
+  - `frontend/src/components/chat/ChatListItem.tsx`
+  - `frontend/src/components/ChatWindow.tsx`
+  - `frontend/src/components/ErrorBoundary.tsx`
+  - `frontend/src/App.tsx`
+- **Реализация:**
+  1. В `backend/src/transport/http/handlers/chat/chat_handler.cpp` в маршруте `POST /api/chats` после создания записи в БД вызывается выборка чата и возвращается полный JSON с массивом участников `members: [...]`.
+  2. В `frontend/src/contexts/ChatContext.tsx` в методах `createDirectChat` и `createGroupChat` гарантировано наполнение поля `members: (newChat.members && newChat.members.length > 0) ? newChat.members : [user, targetUser]`.
+  3. В `ChatListItem.tsx` и `ChatWindow.tsx` доступ к участникам чата защищен безопасными фолбэками: `const members = chat.members || [];`.
+  4. Создан компонент `ErrorBoundary.tsx` в стилистике Telegram, предотвращающий «белый/фиолетовый экран смерти» и предоставляющий пользователю дружественный экран восстановления. Компонент подключен на корневом уровне в `App.tsx`.
 
 ---
 
@@ -418,12 +454,12 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
 | `backend/src/transport/http/handlers/auth/auth_handler.cpp` | Backend / HTTP | Фаза 3 | Модификация | Парсинг и отдача `encryptedPrivateKey` в `/api/auth/register`, `/api/auth/login`, `/api/auth/me`. |
 | `backend/src/repository/message/message_repository.h`, `.cpp` | Backend / Repo | Фазы 2, 3 | Модификация | Поле `isRead`, выборка `is_read` и атомарный метод `markMessagesAsRead`. |
 | `backend/src/service/chat/chat_service.h`, `.cpp` | Backend / Service | Фазы 1, 2, 3 | Модификация | Добавлен `isUserInChat`, пагинация `beforeTimestamp` и метод `markMessagesAsRead`. |
-| `backend/src/transport/http/handlers/chat/chat_handler.cpp` | Backend / HTTP | Фазы 1, 2, 3 | Модификация | Проверка прав (401/403), пагинация, выдача `isRead` и эндпоинт `POST /api/chats/<id>/read`. |
+| `backend/src/transport/http/handlers/chat/chat_handler.cpp` | Backend / HTTP | Фазы 1, 2, 3, 4 | Модификация | Проверка прав (401/403), пагинация, выдача `isRead`, эндпоинт `POST /api/chats/<id>/read`, возврат `members` при создании диалога. |
 | `backend/src/transport/ws/handlers/ws_message_handler.cpp` | Backend / WS | Фазы 1, 3 | Модификация | Проверка прав, обновление `is_read` в БД и рассылка события `chat.message_read`. |
 | `backend/src/repository/chat/chat_repository.h`, `.cpp` | Backend / Repo | Фаза 2 | Модификация | Подключение к пулу соединений `ConnectionPool`. |
 | `backend/src/repository/connection_pool.h`, `.cpp` | Backend / Repo | Фаза 2 | Новый | Потокобезопасный пул соединений PostgreSQL с RAII-дескрипторами `ConnectionHandle`. |
 | `backend/src/main.cpp` | Backend / Main | Фазы 2, 4 | Модификация | Создание единого экземпляра `ConnectionPool`, глубокий healthcheck с проверкой БД и конфигурируемый CORS. |
-| `backend/src/config/config.h`, `.cpp` | Backend / Config | Фаза 4 | Модификация | Добавлена поддержка переменной окружения `CORS_ALLOWED_ORIGINS`. |
+| `backend/src/config/config.h`, `.cpp` | Backend / Config | Фаза 4 | Модификация | Поддержка переменной `CORS_ALLOWED_ORIGINS` и оптимизация логирования при наличии системных переменных. |
 | `api/openapi/openapi.yaml` | API / Docs | Фаза 4 | Модификация | 100% актуализация схемы OpenAPI 3.0 со всеми новыми маршрутами и DTO. |
 | `.env.example` | DevOps / Config | Фаза 4 | Модификация | Добавлены `FRONTEND_SSL_PORT` и `CORS_ALLOWED_ORIGINS`. |
 | `scripts/prod_check.sh` | DevOps / Scripts | Фаза 4 | Новый | Bash-скрипт проверки состояния контейнеров, БД и доступности портов. |
@@ -433,14 +469,21 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
 | `frontend/src/types/user.ts` | Frontend / Types | Фаза 3 | Модификация | Добавлено опциональное поле `encryptedPrivateKey?: string` в интерфейс `User`. |
 | `frontend/src/types/api.ts` | Frontend / Types | Фаза 3 | Модификация | Поле `encryptedPrivateKey` в `AuthResponse`, сокет-типы `chat.read`, `chat.message_read` и др. |
 | `frontend/src/types/message.ts` | Frontend / Types | Фаза 1 | Модификация | Добавлено поле `recipientKeys?: Record<string, string>` в `EncryptedPayload`. |
-| `frontend/src/services/api.ts` | Frontend / API | Фазы 2, 3 | Модификация | Поддержка `encryptedPrivateKey` в `register`, курсорная пагинация и метод `markChatAsRead`. |
+| `frontend/src/services/api.ts` | Frontend / API | Фазы 2, 3, 4 | Модификация | Поддержка `encryptedPrivateKey`, пагинация, метод `markChatAsRead`, полное удаление mock-режима. |
+| `frontend/src/components/auth/LoginForm.tsx` | Frontend / UI | Фаза 4 | Модификация | Локализация ошибок (401) на русский язык и удаление блока демо-аккаунтов. |
+| `frontend/src/components/auth/RegisterForm.tsx` | Frontend / UI | Фаза 4 | Модификация | Локализация ошибок (409) на русский язык. |
+| `frontend/src/services/websocket.ts` | Frontend / WS | Фаза 4 | Модификация | Удаление режима эмуляции бот-сообщений. |
 | `frontend/src/contexts/AuthContext.tsx` | Frontend / Context | Фаза 3 | Модификация | Шифрование приватного ключа при регистрации и автоматическое восстановление при логине. |
-| `frontend/src/contexts/ChatContext.tsx` | Frontend / Context | Фазы 1, 3 | Модификация | Групповой Envelope E2EE, отправка `chat.read` и подписка на `chat.message_read`. |
+| `frontend/src/contexts/ChatContext.tsx` | Frontend / Context | Фазы 1, 3, 4 | Модификация | Групповой Envelope E2EE, отправка `chat.read`, нормализация участников `members` при создании диалога. |
+| `frontend/src/components/chat/ChatListItem.tsx` | Frontend / UI | Фаза 4 | Модификация | Защищенный доступ `chat.members || []` при поиске собеседника. |
+| `frontend/src/components/ChatWindow.tsx` | Frontend / UI | Фаза 4 | Модификация | Защищенный доступ `activeChat.members || []` для предотвращения размонтирования компонента. |
+| `frontend/src/components/ErrorBoundary.tsx` | Frontend / UI | Фаза 4 | Новый | Telegram-styled перехватчик фатальных ошибок React-дерева с кнопкой восстановления. |
+| `frontend/src/App.tsx` | Frontend / Core | Фаза 4 | Модификация | Подключение `ErrorBoundary` на верхнем уровне приложения. |
 | `frontend/src/components/chat/MessageBubble.tsx` | Frontend / UI | Фаза 3 | Модификация | Отображение двух зеленых галочек (`CheckCheck`) для прочитанных сообщений. |
 | `frontend/tests/hooks/useCrypto.test.ts` | Frontend / Tests | Фаза 3 | Модификация | Интеграционные тесты Zero-Knowledge Key Vault (успешное восстановление и отказ при неверном пароле). |
 | `frontend/nginx.conf` | Frontend / Nginx | Фаза 2 | Модификация | Конфигурация SSL (порт 443), TLSv1.2/1.3, HTTPS и WSS проксирование. |
 | `frontend/Dockerfile` | Frontend / Docker | Фаза 2 | Модификация | Автоматическая генерация fallback SSL-сертификата при сборке, порт 443. |
-| `docker-compose.yml` | DevOps / Docker | Фаза 2 | Модификация | Проброс порта `443` для фронтенда. |
+| `docker-compose.yml` | DevOps / Docker | Фазы 2, 4 | Модификация | Проброс порта `443` для фронтенда, директива `env_file` и переменная `CORS_ALLOWED_ORIGINS` для бэкенда. |
 | `scripts/generate_certs.sh` | DevOps / Scripts | Фаза 2 | Новый | Bash-скрипт выпуска SSL-сертификата под пользовательский домен/IP. |
 | `scripts/generate_certs.ps1` | DevOps / Scripts | Фаза 2 | Новый | PowerShell-скрипт выпуска SSL-сертификата под пользовательский домен/IP. |
 | `description_edits.md` | Root / Docs | Фазы 1, 2, 3, 4 | Модификация | Полный журнал изменений архитектуры и кодовой базы проекта. |

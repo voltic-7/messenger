@@ -17,12 +17,13 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
   currentUserId,
 }) => {
   const isSavedMessages = chat.isSavedMessages || chat.id === 'saved-messages';
-  const otherMember = chat.members.find((m) => m.id !== currentUserId) || chat.members[0];
+  const members = chat.members || [];
+  const otherMember = members.find((m) => m.id !== currentUserId) || members[0];
   const displayName = isSavedMessages
     ? 'Избранное'
     : chat.isGroup
     ? chat.name || 'Групповой чат'
-    : otherMember?.username || 'Чат';
+    : otherMember?.username || chat.name || 'Чат';
   const avatarColors = getAvatarColors(displayName);
 
   const lastMessage = chat.lastMessage;

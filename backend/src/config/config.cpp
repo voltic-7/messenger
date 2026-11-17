@@ -25,7 +25,11 @@ namespace {
         }
 
         if (!file.is_open()) {
-            LOG_WARN("[Config] Файл .env не найден по пути '{}', используются системные переменные окружения", file_path);
+            if (std::getenv("DB_HOST") != nullptr || std::getenv("APP_ENV") != nullptr) {
+                LOG_INFO("[Config] Файл .env не обнаружен, используются переданные переменные окружения");
+            } else {
+                LOG_WARN("[Config] Файл .env не найден по пути '{}', используются системные переменные окружения", file_path);
+            }
             return env_vars;
         }
 
