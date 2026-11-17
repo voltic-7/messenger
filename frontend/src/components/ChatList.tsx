@@ -51,6 +51,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
   const [availableGroupUsers, setAvailableGroupUsers] = useState<User[]>([]);
   const [isLoadingGroupUsers, setIsLoadingGroupUsers] = useState(false);
   const [selectedGroupUsers, setSelectedGroupUsers] = useState<User[]>([]);
+  const [isCreatingGroup, setIsCreatingGroup] = useState(false);
 
   // Search users for direct chat
   const handleUserSearch = async (query: string) => {
@@ -114,9 +115,10 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
     });
   };
 
-  const handleCreateGroup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!groupName.trim() || selectedGroupUsers.length === 0) return;
+  const handleCreateGroup = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!groupName.trim() || isCreatingGroup) return;
+    setIsCreatingGroup(true);
     try {
       await createGroupChat(groupName.trim(), selectedGroupUsers.map((u) => u.id));
       setShowNewGroupModal(false);
@@ -126,6 +128,8 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
       onChatSelected?.();
     } catch (err) {
       console.error('Failed to create group:', err);
+    } finally {
+      setIsCreatingGroup(false);
     }
   };
 
@@ -302,9 +306,9 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
               <Button
                 variant="primary"
                 onClick={handleCreateGroup}
-                disabled={!groupName.trim() || selectedGroupUsers.length === 0}
+                disabled={!groupName.trim() || isCreatingGroup}
               >
-                Создать
+                {isCreatingGroup ? 'Создание...' : 'Создать'}
               </Button>
             </>
           }
@@ -319,6 +323,12 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
                 placeholder="Например: Рабочая группа"
                 value={groupName}
                 onChange={(e) => setGroupName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleCreateGroup();
+                  }
+                }}
                 autoFocus
                 className="w-full px-3 py-2 bg-[#242f3d] border border-[#101921] rounded-xl text-sm text-white placeholder-[#708499] focus:outline-none focus:border-[#3390ec]"
               />
@@ -355,7 +365,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
             {/* Search users input */}
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-[#708499] block">
-                Добавить участников:
+                Добавить участников (необязательно):
               </label>
               <div className="relative">
                 <Search className="w-4 h-4 text-[#708499] absolute left-3 top-3 pointer-events-none" />

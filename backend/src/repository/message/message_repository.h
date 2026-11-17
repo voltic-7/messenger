@@ -19,6 +19,12 @@ namespace database {
         bool isRead{false};
     };
 
+    struct RecipientKeyUpdate {
+        std::string messageId;
+        std::string userId;
+        std::string wrappedKey;
+    };
+
     class MessageRepository {
     public:
         explicit MessageRepository(ConnectionPool& pool);
@@ -36,6 +42,9 @@ namespace database {
             const std::string& readerUserId,
             const std::string& messageId = ""
         );
+
+        // Пакетное обновление recipientKeys для сообщений чата при добавлении участников
+        int batchUpdateRecipientKeys(const std::string& chatId, const std::vector<RecipientKeyUpdate>& updates);
 
     private:
         std::shared_ptr<ConnectionPool> pool_;

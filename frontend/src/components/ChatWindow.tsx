@@ -1,6 +1,8 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { useChat } from '../contexts/ChatContext';
 import { useAuth } from '../contexts/AuthContext';
+import { api } from '../services/api';
+import { User } from '../types';
 import { MessageBubble } from './chat/MessageBubble';
 import { MessageInput } from './chat/MessageInput';
 import { getInitials, getAvatarColors, formatDateDivider } from '../utils/formatters';
@@ -12,6 +14,8 @@ import {
   Settings,
   X,
   Send,
+  UserPlus,
+  Check,
 } from 'lucide-react';
 import { Modal } from './ui/Modal';
 import { Button } from './ui/Button';
@@ -28,6 +32,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
     sendMessage,
     retryMessage,
     isLoadingMessages,
+    addChatMembers,
   } = useChat();
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -36,6 +41,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
   const [showMenuDropdown, setShowMenuDropdown] = useState(false);
   const [messageSearch, setMessageSearch] = useState('');
   const [isSearchingInChat, setIsSearchingInChat] = useState(false);
+
+  // Add members to existing group state
+  const [showAddMembersModal, setShowAddMembersModal] = useState(false);
+  const [addMembersSearchQuery, setAddMembersSearchQuery] = useState('');
+  const [availableAddUsers, setAvailableAddUsers] = useState<User[]>([]);
+  const [selectedAddUsers, setSelectedAddUsers] = useState<User[]>([]);
+  const [isLoadingAddUsers, setIsLoadingAddUsers] = useState(false);
+  const [isSubmittingAddMembers, setIsSubmittingAddMembers] = useState(false);
 
   // Auto-scroll on new message
   const scrollToBottom = () => {
@@ -50,6 +63,59 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
   useEffect(() => {
     setShowMenuDropdown(false);
   }, [activeChat?.id]);
+
+  const loadAvailableUsers = async (query: string = '') => {
+    setIsLoadingAddUsers(true);
+    try {
+      const users = await api.searchUsers(query);
+      const existingMemberIds = new Set((activeChat?.members || []).map((m) => m.id));
+      const filtered = users.filter((u) => !existingMemberIds.has(u.id));
+      setAvailableAddUsers(filtered);
+    } catch (err) {
+      console.error('Failed to search users:', err);
+      setAvailableAddUsers([]);
+    } finally {
+      setIsLoadingAddUsers(false);
+    }
+  };
+
+  const handleOpenAddMembers = () => {
+    setShowMenuDropdown(false);
+    setShowSettingsModal(false);
+    setSelectedAddUsers([]);
+    setAddMembersSearchQuery('');
+    setShowAddMembersModal(true);
+    loadAvailableUsers('');
+  };
+
+  const toggleAddUserSelection = (u: User) => {
+    setSelectedAddUsers((prev) => {
+      const exists = prev.some((item) => item.id === u.id);
+      if (exists) {
+        return prev.filter((item) => item.id !== u.id);
+      } else {
+        return [...prev, u];
+      }
+    });
+  };
+
+  const handleConfirmAddMembers = async () => {
+    if (!activeChat || selectedAddUsers.length === 0) return;
+    setIsSubmittingAddMembers(true);
+    try {
+      await addChatMembers(
+        activeChat.id,
+        selectedAddUsers.map((u) => u.id)
+      );
+      setShowAddMembersModal(false);
+      setSelectedAddUsers([]);
+      setAddMembersSearchQuery('');
+    } catch (err) {
+      console.error('Failed to add members:', err);
+    } finally {
+      setIsSubmittingAddMembers(false);
+    }
+  };
 
   if (!activeChat) {
     return (
@@ -169,6 +235,19 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
                 }}
               />
               <div className="absolute right-0 top-full mt-1.5 w-56 bg-[#242f3d] border border-[#101921] rounded-xl shadow-2xl p-1 z-50 animate-pop-in">
+                {activeChat.isGroup && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleOpenAddMembers();
+                    }}
+                    className="w-full px-4 py-3 rounded-lg text-left text-sm font-medium text-[#f5f5f5] hover:bg-[#17212b] active:bg-[#121921] flex items-center gap-3 transition-colors cursor-pointer select-none"
+                  >
+                    <UserPlus className="w-4 h-4 text-[#3390ec] shrink-0" />
+                    <span>Добавить участников</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={(e) => {
@@ -234,15 +313,25 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
               Загрузка сообщений...
             </div>
           ) : displayedMessages.length > 0 ? (
-            displayedMessages.map((msg) => (
-              <MessageBubble
-                key={msg.id}
-                message={msg}
-                isOutgoing={msg.senderId === user?.id}
-                showSenderHeader={activeChat.isGroup}
-                onRetry={retryMessage}
-              />
-            ))
+            displayedMessages.map((msg) => {
+              const senderMember = activeChat.members?.find(
+                (m) => m.id === msg.senderId || (m as any).userId === msg.senderId
+              );
+              const effectiveUsername = msg.senderUsername || senderMember?.username;
+              const isOutgoing = msg.senderId === user?.id || (!!effectiveUsername && effectiveUsername === user?.username);
+              return (
+                <MessageBubble
+                  key={msg.id}
+                  message={{
+                    ...msg,
+                    senderUsername: effectiveUsername,
+                  }}
+                  isOutgoing={isOutgoing}
+                  showSenderHeader={activeChat.isGroup}
+                  onRetry={retryMessage}
+                />
+              );
+            })
           ) : (
             <div className="text-center py-12 text-[#708499] text-sm">
               Сообщений пока нет. Начните беседу!
@@ -300,9 +389,19 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
               <div className="p-3.5 bg-[#242f3d] rounded-xl border border-[#101921] space-y-2.5">
                 <div className="flex items-center justify-between">
                   <p className="text-sm font-medium text-[#f5f5f5]">Участники группы</p>
-                  <span className="text-[11px] text-[#708499]">
-                    {members.length} {members.length === 1 ? 'участник' : members.length < 5 ? 'участника' : 'участников'}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-[#708499]">
+                      {members.length} {members.length === 1 ? 'участник' : members.length < 5 ? 'участника' : 'участников'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleOpenAddMembers}
+                      className="px-2 py-0.5 rounded-md bg-[#3390ec]/20 hover:bg-[#3390ec]/30 text-[#3390ec] text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>Добавить</span>
+                    </button>
+                  </div>
                 </div>
                 <div className="space-y-1.5 max-h-48 overflow-y-auto">
                   {members.map((m) => {
@@ -332,6 +431,142 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
                 </div>
               </div>
             )}
+          </div>
+        </Modal>
+      )}
+
+      {/* Add Group Members Modal */}
+      {showAddMembersModal && (
+        <Modal
+          isOpen={showAddMembersModal}
+          onClose={() => {
+            if (!isSubmittingAddMembers) {
+              setShowAddMembersModal(false);
+              setSelectedAddUsers([]);
+            }
+          }}
+          title="Добавить участников"
+          subtitle={`Группа «${displayName}»`}
+          footer={
+            <>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setShowAddMembersModal(false);
+                  setSelectedAddUsers([]);
+                }}
+                disabled={isSubmittingAddMembers}
+              >
+                Отмена
+              </Button>
+              <Button
+                variant="primary"
+                onClick={handleConfirmAddMembers}
+                disabled={selectedAddUsers.length === 0 || isSubmittingAddMembers}
+              >
+                {isSubmittingAddMembers
+                  ? 'Добавление...'
+                  : selectedAddUsers.length > 0
+                  ? `Добавить (${selectedAddUsers.length})`
+                  : 'Добавить'}
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-4">
+            {/* Selected members chips */}
+            {selectedAddUsers.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-[#708499]">
+                    Выбрано пользователей: {selectedAddUsers.length}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto py-0.5">
+                  {selectedAddUsers.map((u) => (
+                    <span
+                      key={u.id}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#2b5278] text-white text-xs font-medium"
+                    >
+                      <span>@{u.username}</span>
+                      <button
+                        type="button"
+                        onClick={() => toggleAddUserSelection(u)}
+                        className="hover:text-red-300 transition-colors cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Search users input */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[#708499] block">
+                Поиск пользователей:
+              </label>
+              <div className="relative">
+                <Search className="w-4 h-4 text-[#708499] absolute left-3 top-3 pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder="Введите логин пользователя..."
+                  value={addMembersSearchQuery}
+                  onChange={(e) => {
+                    setAddMembersSearchQuery(e.target.value);
+                    loadAvailableUsers(e.target.value);
+                  }}
+                  autoFocus
+                  className="w-full pl-9 pr-3 py-2 bg-[#242f3d] border border-[#101921] rounded-xl text-sm text-white placeholder-[#708499] focus:outline-none focus:border-[#3390ec]"
+                />
+              </div>
+            </div>
+
+            {/* Users list from PostgreSQL */}
+            <div className="space-y-1 max-h-48 overflow-y-auto">
+              {isLoadingAddUsers ? (
+                <div className="text-center py-6 text-xs text-[#708499]">Поиск пользователей...</div>
+              ) : availableAddUsers.length > 0 ? (
+                availableAddUsers.map((u) => {
+                  const isChecked = selectedAddUsers.some((sel) => sel.id === u.id);
+                  const colors = getAvatarColors(u.username);
+                  return (
+                    <div
+                      key={u.id}
+                      onClick={() => toggleAddUserSelection(u)}
+                      className={`flex items-center justify-between p-2.5 rounded-xl cursor-pointer transition-all border ${
+                        isChecked
+                          ? 'bg-[#202b36] border-[#3390ec]/40'
+                          : 'hover:bg-[#202b36]/60 border-transparent'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className={`w-9 h-9 rounded-full bg-gradient-to-br ${colors.from} ${colors.to} flex items-center justify-center text-white text-[12px] font-semibold shrink-0 shadow-xs`}
+                        >
+                          {getInitials(u.username)}
+                        </div>
+                        <p className="text-sm text-[#f5f5f5] font-medium truncate">@{u.username}</p>
+                      </div>
+                      <div
+                        className={`w-5 h-5 rounded-md flex items-center justify-center transition-all shrink-0 ${
+                          isChecked
+                            ? 'bg-[#3390ec] text-white shadow-sm ring-2 ring-[#3390ec]/30'
+                            : 'border border-[#455768] bg-[#17212b]'
+                        }`}
+                      >
+                        {isChecked && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="text-center py-6 text-xs text-[#708499]">
+                  {addMembersSearchQuery ? 'Пользователи не найдены' : 'Нет доступных пользователей'}
+                </div>
+              )}
+            </div>
           </div>
         </Modal>
       )}

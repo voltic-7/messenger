@@ -127,26 +127,62 @@ class ApiClient {
     });
   }
 
+  async addChatMembers(chatId: string, userIds: string[]): Promise<Chat> {
+    return await this.request<Chat>(`/chats/${chatId}/members`, {
+      method: 'POST',
+      body: JSON.stringify({ userIds }),
+    });
+  }
+
+  async syncMessageRecipientKeys(
+    chatId: string,
+    updates: { messageId: string; userId: string; wrappedKey: string }[]
+  ): Promise<{ success: boolean; updatedCount: number }> {
+    return await this.request<{ success: boolean; updatedCount: number }>(
+      `/chats/${chatId}/messages/sync-keys`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ updates }),
+      }
+    );
+  }
+
   async getMessages(chatId: string, limit: number = 50, before?: string): Promise<Message[]> {
     const params = new URLSearchParams({ limit: limit.toString() });
     if (before) {
       params.append('before', before);
     }
-    const msgs = await this.request<Message[]>(`/chats/${chatId}/messages?${params.toString()}`);
-    return msgs.map((m) => ({
-      ...m,
-      content: m.content || m.encryptedContent || '',
-    }));
+    const msgs = await this.request<any[]>(`/chats/${chatId}/messages?${params.toString()}`);
+    return msgs.map((m) => {
+      const raw = m.content || m.encryptedContent || '';
+      return {
+        ...m,
+        id: m.id || m.message_id,
+        chatId: m.chatId || m.chat_id,
+        senderId: m.senderId || m.sender_id,
+        senderUsername: m.senderUsername || m.sender_username,
+        createdAt: m.createdAt || m.created_at,
+        content: raw,
+        encryptedContent: raw,
+      };
+    });
   }
 
   async sendMessage(chatId: string, content: string): Promise<Message> {
-    const res = await this.request<Message>(`/chats/${chatId}/messages`, {
+    const res = await this.request<any>(`/chats/${chatId}/messages`, {
       method: 'POST',
       body: JSON.stringify({ content, encryptedContent: content }),
     });
+    const raw = res.content || res.encryptedContent || content;
     return {
       ...res,
-      content: res.content || res.encryptedContent || content,
+      id: res.id || res.message_id,
+      chatId: res.chatId || res.chat_id,
+      senderId: res.senderId || res.sender_id,
+      senderUsername: res.senderUsername || res.sender_username,
+      createdAt: res.createdAt || res.created_at,
+      content: raw,
+      encryptedContent: raw,
     };
   }
 

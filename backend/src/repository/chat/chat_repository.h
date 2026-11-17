@@ -34,17 +34,26 @@ namespace database {
         // Добавить участника в чат
         void addMember(const std::string& chatId, const std::string& userId);
 
+        // Добавить нескольких участников в чат
+        void addMembers(const std::string& chatId, const std::vector<std::string>& userIds);
+
         // Получить список чатов пользователя
         std::vector<ChatRecord> getUserChats(const std::string& userId);
 
         // Проверить, является ли пользователь участником чата
         bool isMember(const std::string& chatId, const std::string& userId);
 
+        // Проверить, является ли чат групповым
+        bool isGroup(const std::string& chatId);
+
         // Проверка существования чата
         bool chatExists(const std::string& chatId);
 
         // Получить список ID участников чата
         std::vector<std::string> getChatMemberIds(const std::string& chatId);
+
+        // Получить подробный список участников чата
+        std::vector<ChatMemberInfo> getChatMembers(const std::string& chatId);
 
     private:
         std::shared_ptr<ConnectionPool> pool_;

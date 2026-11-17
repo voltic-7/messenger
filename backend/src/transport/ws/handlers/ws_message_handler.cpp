@@ -150,6 +150,17 @@ namespace transport::ws {
                 std::string effectiveSenderId = senderUserId;
                 LOG_INFO("[WebSocket] Сообщение от пользователя '{}' в чат '{}'", effectiveSenderId, chatId);
 
+                std::string senderUsername = payload.value("senderUsername", payload.value("sender_username", ""));
+                if (senderUsername.empty() && chatRepo_ && !chatId.empty()) {
+                    auto members = chatRepo_->getChatMembers(chatId);
+                    for (const auto& m : members) {
+                        if (m.userId == effectiveSenderId) {
+                            senderUsername = m.username;
+                            break;
+                        }
+                    }
+                }
+
                 // Сохраняем сообщение в базу данных PostgreSQL
                 std::string savedMsgId = messageRepo_.saveMessage(effectiveSenderId, chatId, text);
 
@@ -164,6 +175,8 @@ namespace transport::ws {
                     {"chat_id", chatId},
                     {"senderId", effectiveSenderId},
                     {"from_user_id", effectiveSenderId},
+                    {"senderUsername", senderUsername},
+                    {"sender_username", senderUsername},
                     {"content", text},
                     {"isRead", false},
                     {"createdAt", createdAt},

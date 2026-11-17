@@ -28,6 +28,8 @@ export type WsEventType =
   | 'message_ack'
   | 'read'
   | 'chat.created'
+  | 'chat.members_updated'
+  | 'chat.keys_synced'
   | 'chat.read'
   | 'chat.read_ack'
   | 'chat.message_read'
@@ -37,6 +39,10 @@ export type WsEventType =
   | 'error'
   | 'ping'
   | 'pong';
+
+export interface AddMembersPayload {
+  userIds: string[];
+}
 
 export interface WsEventPacket<T = unknown> {
   type: WsEventType;

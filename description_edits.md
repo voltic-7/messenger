@@ -34,6 +34,9 @@
    - [5.9. Chat Visibility & Deduplication: Сокрытие диалога до отправки первого сообщения](#59-chat-visibility--deduplication-сокрытие-диалога-до-отправки-первого-сообщения)
    - [5.10. Group Chats & Mock Data Cleanup: Реальные участники групп и удаление моковых данных](#510-group-chats--mock-data-cleanup-реальные-участники-групп-и-удаление-моковых-данных)
    - [5.11. Removal of "Избранное" (Saved Messages): Полное удаление синтетического диалога «Избранное»](#511-removal-of-избранное-saved-messages-полное-удаление-синтетического-диалога-избранное)
+   - [5.12. Group Management: Добавление участников в группу и опциональный выбор при создании](#512-group-management-добавление-участников-в-группу-и-опциональный-выбор-при-создании)
+   - [5.13. Group Chat Sender Identity: Отображение имен и аватаров авторов в групповых чатах](#513-group-chat-sender-identity-отображение-имен-и-аватаров-авторов-в-групповых-чатах)
+   - [5.14. Group History E2EE Key Sync & Graceful Fallback: Синхронизация сессионных ключей истории при добавлении участников](#514-group-history-e2ee-key-sync--graceful-fallback-синхронизация-сессионных-ключей-истории-при-добавлении-участников)
 6. [Сводная таблица всех измененных файлов](#сводная-таблица-всех-измененных-файлов)
 7. [Инструкции по сборке и запуску тестов](#инструкции-по-сборке-и-запуску-тестов)
 
@@ -554,6 +557,124 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
      - Удалена заглушка «Сохраняйте сюда важные сообщения, заметки и ссылки 📌», заменена на стандартное состояние «Сообщений пока нет. Начните беседу!».
      - Удален импорт иконки `Bookmark`.
 
+### 5.12. Group Management: Добавление участников в группу и опциональный выбор при создании
+- **Цель:** Обеспечить возможность расширения состава участников группы после ее создания (через интерфейс окна чата и настроек), реализовать защищенный REST API эндпоинт `POST /api/chats/{chatId}/members` с проверкой прав и реалтайм WebSocket-оповещениями, а также сделать добавление участников при начальном создании группы опциональным.
+- **Затронутые файлы:**
+  - `backend/src/repository/chat/chat_repository.h`, `.cpp`
+  - `backend/src/service/chat/chat_service.h`, `.cpp`
+  - `backend/src/transport/http/handlers/chat/chat_handler.cpp`
+  - `api/openapi/openapi.yaml`
+  - `frontend/src/types/api.ts`
+  - `frontend/src/services/api.ts`
+  - `frontend/src/contexts/ChatContext.tsx`
+  - `frontend/src/components/ChatList.tsx`
+  - `frontend/src/components/ChatWindow.tsx`
+- **Реализация:**
+  1. В `frontend/src/components/ChatList.tsx`:
+     - Снято требование обязательного выбора участников при создании группы: кнопка «Создать» активна сразу после ввода названия группы (`!groupName.trim()`).
+     - В обработчике `handleCreateGroup` устранено блокирующее условие `selectedGroupUsers.length === 0`, добавлено состояние `isCreatingGroup` для защиты от повторных нажатий и поддержка подтверждения по клавише `Enter`.
+     - Подпись поля изменена на «Добавить участников (необязательно):».
+     - При создании группы без выбора участников передается пустой список `memberIds: []`, создатель группы становится ее первым участником.
+  2. В `backend/src/repository/chat/chat_repository.h`, `.cpp`:
+     - Добавлен метод `isGroup(chatId)` для проверки признака группового чата в таблице `chats`.
+     - Добавлен метод `addMembers(chatId, userIds)` для пакетной вставки участников в `chat_members` с `ON CONFLICT DO NOTHING`.
+     - Добавлен метод `getChatMembers(chatId)` для получения актуального списка участников (`userId`, `username`, `publicKey`) с сортировкой по времени вступления.
+  3. В `backend/src/service/chat/chat_service.h`, `.cpp`:
+     - Добавлены методы `isGroupChat`, `addMembers` и `getChatMembers` с валидацией членства запрашивающего пользователя в группе.
+  4. В `backend/src/transport/http/handlers/chat/chat_handler.cpp`:
+     - Реализован защищенный маршрут `POST /api/chats/<string>/members`:
+       - Проверка JWT авторизации.
+       - Проверка нахождения инициатора в чате (403 Forbidden).
+       - Проверка группового статуса чата (400 Bad Request при попытке добавить в direct-диалог).
+       - Рассылка события `chat.created` добавленным пользователям (группа мгновенно появляется в сайдбаре).
+       - Рассылка события `chat.members_updated` всем участникам группы.
+  5. В `api/openapi/openapi.yaml`:
+     - Документирован эндпоинт `POST /api/chats/{chatId}/members` и схема `AddMembersRequest`.
+     - В схеме `CreateChatRequest` свойство `memberIds` сделано опциональным.
+  6. В `frontend/src/types/api.ts` и `frontend/src/services/api.ts`:
+     - Добавлен тип `AddMembersPayload` и событие `'chat.members_updated'` в `WsEventType`.
+     - Реализован метод `api.addChatMembers(chatId, userIds)`.
+  7. В `frontend/src/contexts/ChatContext.tsx`:
+     - Внедрен метод `addChatMembers(chatId, userIds)`.
+     - Добавлена обработка события сокета `'chat.members_updated'` с реактивным обновлением состава группы и вызовом `refreshChats()`.
+  8. В `frontend/src/components/ChatWindow.tsx`:
+     - В шапке группы (меню трех точек) добавлен пункт «Добавить участников» с иконкой `UserPlus`.
+     - В модальном окне «Настройки чата» в блоке участников добавлена кнопка «+ Добавить».
+     - Реализовано модальное окно `AddMembersModal` с живым поиском по зарегистрированным пользователям через `api.searchUsers`, автоматической фильтрацией уже состоящих в группе пользователей, чипсами выбранных и Telegram-чекбоксами.
+
+### 5.13. Group Chat Sender Identity: Отображение имен и аватаров авторов в групповых чатах
+- **Цель:** Обеспечить постоянное и безотказное отображение цветных юзернеймов (`@username`) и аватаров авторов сообщений в групповых чатах как при загрузке истории (REST API), так и при получении сообщений в реальном времени (WebSocket).
+- **Затронутые файлы:**
+  - `backend/src/transport/ws/handlers/ws_message_handler.cpp`
+  - `backend/src/transport/http/handlers/chat/chat_handler.cpp`
+  - `frontend/src/services/api.ts`
+  - `frontend/src/contexts/ChatContext.tsx`
+  - `frontend/src/components/ChatWindow.tsx`
+  - `frontend/src/components/chat/MessageBubble.tsx`
+  - `frontend/src/components/chat/ChatListItem.tsx`
+- **Реализация:**
+  1. В `backend/src/transport/ws/handlers/ws_message_handler.cpp`:
+     - Извлечение имени отправителя из входящего пейлоада (`senderUsername` / `sender_username`) либо динамический поиск по `chatRepo_->getChatMembers(chatId)`.
+     - Включение полей `senderUsername` и `sender_username` в рассылаемый широковещательный пакет `message`.
+  2. В `backend/src/transport/http/handlers/chat/chat_handler.cpp`:
+     - В `POST /api/chats/<string>/messages`: разрешение юзернейма отправителя из `chatService.getChatMembers(chatId)` и включение `senderUsername` / `sender_username` в HTTP-ответ и WebSocket-оповещение.
+     - В `GET /api/chats/<string>/messages`: добавление `sender_username` в массив ответов наряду с `senderUsername`.
+  3. В `frontend/src/services/api.ts`:
+     - В методах `getMessages` и `sendMessage` добавлена явная нормализация полей `senderId` и `senderUsername` (поддержка camelCase и snake_case).
+  4. В `frontend/src/contexts/ChatContext.tsx`:
+     - В `sendMessage`: передача `senderUsername: user.username` в полезной нагрузке WebSocket-сообщения.
+     - В `loadChatMessages`: поиск автора в `currentChat.members` по `senderId` с заполнением `senderUsername`.
+     - В `handleIncomingMessage`: динамическое сопоставление `incoming.senderId` / `incoming.from_user_id` с составом участников чата `targetChat.members` для гарантированного наполнения `senderUsername`.
+  5. В `frontend/src/components/ChatWindow.tsx`:
+     - При рендеринге списка сообщений `displayedMessages.map` добавлено динамическое разрешение автора по `activeChat.members` (`m.id === msg.senderId || m.userId === msg.senderId`) с передачей `effectiveUsername` в `MessageBubble`.
+  6. В `frontend/src/components/chat/MessageBubble.tsx`:
+     - Введена переменная `displayName = message.senderUsername || (showSenderHeader && !isOutgoing ? 'Участник' : '')`.
+     - Устранено скрытие плашки автора: аватар с инициалами и цветной никнейм `@<username>` отображаются всегда для всех входящих сообщений в групповом чате.
+  7. В `frontend/src/components/chat/ChatListItem.tsx`:
+     - Добавлено извлечение имени автора последнего сообщения из `chat.members`, если в самом сообщении `senderUsername` не был установлен.
+
+### 5.14. Group History E2EE Key Sync & Graceful Fallback: Синхронизация сессионных ключей истории при добавлении участников
+- **Цель:** Исключить отображение [Зашифрованное E2EE сообщение] у новых участников, добавленных в существующую группу, путем автоматической передачи сессионных симметричных ключей (Key Re-wrapping) клиентом приглашающего, а также внедрить понятный информативный статус 🔒 *«Сообщение отправлено до вашего вступления в группу»* для недоступных сообщений.
+- **Затронутые файлы:**
+  - backend/src/repository/message/message_repository.h, .cpp
+  - backend/src/service/chat/chat_service.h, .cpp
+  - backend/src/transport/http/handlers/chat/chat_handler.cpp
+  - pi/openapi/openapi.yaml
+  - frontend/src/types/api.ts
+  - frontend/src/services/api.ts
+  - frontend/src/contexts/ChatContext.tsx
+  - frontend/src/components/chat/MessageBubble.tsx
+  - frontend/src/components/chat/ChatListItem.tsx
+- **Реализация:**
+  1. В backend/src/repository/message/message_repository.h, .cpp:
+     - Добавлена структура RecipientKeyUpdate { messageId, userId, wrappedKey }.
+     - Реализован транзакционный метод atchUpdateRecipientKeys(chatId, updates) с блокировкой FOR UPDATE и обновлением JSON-поля 
+ecipientKeys[userId] = wrappedKey в таблице messages.content.
+     - Использовано безопасное текстовое сопоставление id::text =  AND chat_id::text =  для исключения ошибок приведения типов при наличии не-UUID идентификаторов сообщений.
+  2. В backend/src/service/chat/chat_service.h, .cpp:
+     - Добавлен метод syncMessageKeys(chatId, requesterUserId, updates) с проверкой членства инициатора в чате.
+  3. В backend/src/transport/http/handlers/chat/chat_handler.cpp:
+     - Реализован защищенный маршрут POST /api/chats/<string>/messages/sync-keys:
+       - Проверка JWT авторизации.
+       - Проверка нахождения инициатора в чате (403 Forbidden).
+       - Парсинг массива updates и пакетное обновление ключей в БД.
+       - WebSocket-бродкаст события chat.keys_synced всем участникам чата через wsManager->broadcastToChat(...) при успешном обновлении ключей.
+  4. В pi/openapi/openapi.yaml:
+     - Документирован эндпоинт POST /api/chats/{chat_id}/messages/sync-keys и схемы SyncKeysRequest, SyncKeyItem, SyncKeysResponse, WsKeysSyncedPayload.
+  5. В frontend/src/types/api.ts:
+     - Добавлен тип 'chat.keys_synced' в WsEventType.
+  6. В frontend/src/services/api.ts:
+     - Добавлен метод pi.syncMessageRecipientKeys(chatId, updates).
+     - В getMessages и sendMessage гарантировано сохранение исходного encryptedContent (JSON-пейлоада).
+  7. В frontend/src/contexts/ChatContext.tsx:
+     - В ddChatMembers: после добавления участников в группу клиент приглашающего перебирает сообщения чата (получая актуальные сырые данные через pi.getMessages), расшифровывает сессионный AES-ключ своим RSA-приватным ключом, зашифровывает его открытыми ключами новых участников и отправляет пакет на сервер через pi.syncMessageRecipientKeys, а также обновляет локальный стейт сообщений.
+     - Добавлена подписка на событие WebSocket 'chat.keys_synced' с автоматической перезагрузкой и расшифровкой сообщений, мгновенно снимая плашку блокировки у новых участников без перезагрузки страницы (F5).
+     - В decryptMessageContent: при обнаружении пакета payload.recipientKeys без ключа для текущего пользователя возвращается статус [E2EE_KEY_UNAVAILABLE].
+  8. В frontend/src/components/chat/MessageBubble.tsx:
+     - Для маркеров [E2EE_KEY_UNAVAILABLE] и [Зашифрованное E2EE сообщение] выводится защитный бейдж с иконкой Lock: 🔒 *«Сообщение отправлено до вашего вступления в группу»*.
+  9. В frontend/src/components/chat/ChatListItem.tsx:
+     - В сайдбаре для таких сообщений отображается статус *«Зашифрованное сообщение»*.
+
 ## 6. Сводная таблица всех измененных файлов
 
 | Файл | Компонент | Фаза | Тип изменения | Описание |
@@ -565,17 +686,17 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
 | `backend/src/repository/user/user_repository.h`, `.cpp` | Backend / Repo | Фазы 2, 3 | Модификация | Подключение к `ConnectionPool`, сохранение и выборка `encrypted_private_key`. |
 | `backend/src/service/auth/auth_service.h`, `.cpp` | Backend / Service | Фаза 3 | Модификация | Передача `encryptedPrivateKey` при регистрации и возврат в `AuthResult` при логине. |
 | `backend/src/transport/http/handlers/auth/auth_handler.cpp` | Backend / HTTP | Фаза 3 | Модификация | Парсинг и отдача `encryptedPrivateKey` в `/api/auth/register`, `/api/auth/login`, `/api/auth/me`. |
-| `backend/src/repository/message/message_repository.h`, `.cpp` | Backend / Repo | Фазы 2, 3 | Модификация | Поле `isRead`, выборка `is_read` и атомарный метод `markMessagesAsRead`. |
-| `backend/src/service/chat/chat_service.h`, `.cpp` | Backend / Service | Фазы 1, 2, 3 | Модификация | Добавлен `isUserInChat`, пагинация `beforeTimestamp` и метод `markMessagesAsRead`. |
+| `backend/src/repository/message/message_repository.h`, `.cpp` | Backend / Repo | Фазы 2, 3, 5 | Модификация | Поле `isRead`, выборка `is_read`, атомарный метод `markMessagesAsRead`, транзакционный `batchUpdateRecipientKeys` (Key Sync). |
+| `backend/src/service/chat/chat_service.h`, `.cpp` | Backend / Service | Фазы 1, 2, 3, 5 | Модификация | Методы `isUserInChat`, пагинация, `markMessagesAsRead`, `isGroupChat`, `addMembers`, `getChatMembers`. |
 | `backend/src/transport/http/router/http_router.h`, `.cpp` | Backend / HTTP | Фаза 4 | Модификация | Передача `WsConnectionManager` в HTTP-роутер и регистрацию чат-обработчиков. |
-| `backend/src/transport/http/handlers/chat/chat_handler.h`, `.cpp` | Backend / HTTP | Фазы 1, 2, 3, 4, 5 | Модификация | Ограничение рассылки `chat.created` только группами, пагинация, WebSocket-бродкаст в `POST /messages`. |
-| `backend/src/transport/ws/handlers/ws_message_handler.cpp` | Backend / WS | Фазы 1, 3, 4 | Модификация | Проверка прав, обновление `is_read` в БД, рассылка `chat.message_read`, генерация ISO `createdAt`. |
+| `backend/src/transport/http/handlers/chat/chat_handler.h`, `.cpp` | Backend / HTTP | Фазы 1, 2, 3, 4, 5 | Модификация | Ограничение `chat.created` группами, пагинация, WebSocket-бродкаст, эндпоинт `POST /api/chats/{chatId}/members`, проброс `senderUsername`. |
+| `backend/src/transport/ws/handlers/ws_message_handler.cpp` | Backend / WS | Фазы 1, 3, 4, 5 | Модификация | Проверка прав, обновление `is_read` в БД, рассылка `chat.message_read`, генерация ISO `createdAt`, резолв `senderUsername`. |
 | `backend/src/transport/ws/hub/ws_connection_manager.cpp` | Backend / WS | Фаза 5 | Модификация | Очистка устаревших связок пользователь-сокет при повторной авторизации с того же соединения. |
-| `backend/src/repository/chat/chat_repository.h`, `.cpp` | Backend / Repo | Фазы 2, 5 | Модификация | Подключение к `ConnectionPool`, дедупликация direct-чатов, фильтрация пустых диалогов в `getUserChats`. |
+| `backend/src/repository/chat/chat_repository.h`, `.cpp` | Backend / Repo | Фазы 2, 5 | Модификация | Пул соединений, дедупликация диалогов, фильтрация пустых чатов, методы `addMembers`, `isGroup`, `getChatMembers`. |
 | `backend/src/repository/connection_pool.h`, `.cpp` | Backend / Repo | Фаза 2 | Новый | Потокобезопасный пул соединений PostgreSQL с RAII-дескрипторами `ConnectionHandle`. |
 | `backend/src/main.cpp` | Backend / Main | Фазы 2, 4 | Модификация | Подключение `ConnectionPool`, healthcheck БД, конфигурируемый CORS, передача `wsManager` в `HttpRouter`. |
 | `backend/src/config/config.h`, `.cpp` | Backend / Config | Фаза 4 | Модификация | Поддержка переменной `CORS_ALLOWED_ORIGINS` и оптимизация логирования при наличии системных переменных. |
-| `api/openapi/openapi.yaml` | API / Docs | Фазы 4, 5 | Модификация | Актуализация OpenAPI 3.0 и очистка примеров от моковых данных. |
+| `api/openapi/openapi.yaml` | API / Docs | Фазы 4, 5 | Модификация | Актуализация OpenAPI 3.0, эндпоинт добавления участников `POST /api/chats/{id}/members`, опциональный `memberIds`. |
 | `.env.example` | DevOps / Config | Фаза 4 | Модификация | Добавлены `FRONTEND_SSL_PORT` и `CORS_ALLOWED_ORIGINS`. |
 | `scripts/prod_check.sh` | DevOps / Scripts | Фаза 4 | Новый | Bash-скрипт проверки состояния контейнеров, БД и доступности портов. |
 | `scripts/prod_check.ps1` | DevOps / Scripts | Фаза 4 | Новый | PowerShell-скрипт проверки состояния контейнеров, БД и доступности портов. |
@@ -583,20 +704,21 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
 | `frontend/src/security/crypto/crypto.ts` | Frontend / Crypto | Фаза 3 | Модификация | Методы `deriveKeyFromPassword` (PBKDF2), `encryptPrivateKey` и `decryptPrivateKey` (AES-GCM). |
 | `frontend/src/types/user.ts` | Frontend / Types | Фаза 3 | Модификация | Добавлено опциональное поле `encryptedPrivateKey?: string` в интерфейс `User`. |
 | `frontend/src/types/chat.ts` | Frontend / Types | Фаза 5 | Модификация | Удаление синтетического свойства `isSavedMessages` из интерфейса `Chat`. |
-| `frontend/src/types/api.ts` | Frontend / Types | Фазы 3, 4 | Модификация | Поле `encryptedPrivateKey`, сокет-типы `chat.created`, `chat.read`, `chat.message_read` и др. |
+| `frontend/src/types/api.ts` | Frontend / Types | Фазы 3, 4, 5 | Модификация | Поле `encryptedPrivateKey`, интерфейсы `AddMembersPayload`, `SyncKeysRequest`, сокет-события `chat.members_updated`, `chat.keys_synced`. |
 | `frontend/src/types/message.ts` | Frontend / Types | Фаза 1 | Модификация | Добавлено поле `recipientKeys?: Record<string, string>` в `EncryptedPayload`. |
-| `frontend/src/services/api.ts` | Frontend / API | Фазы 2, 3, 4 | Модификация | Поддержка `encryptedPrivateKey`, пагинация, метод `markChatAsRead`, полное удаление mock-режима. |
+| `frontend/src/services/api.ts` | Frontend / API | Фазы 2, 3, 4, 5 | Модификация | Поддержка `encryptedPrivateKey`, пагинация, метод `markChatAsRead`, метод `addChatMembers`, `syncMessageRecipientKeys`, нормализация `senderUsername`. |
 | `frontend/src/components/auth/LoginForm.tsx` | Frontend / UI | Фазы 4, 5 | Модификация | Локализация ошибок (401), удаление демо-аккаунтов и моковых плейсхолдеров. |
 | `frontend/src/components/auth/RegisterForm.tsx` | Frontend / UI | Фазы 4, 5 | Модификация | Локализация ошибок (409) и удаление моковых плейсхолдеров. |
 | `frontend/src/services/websocket.ts` | Frontend / WS | Фазы 4, 5 | Модификация | Auth Gate (`auth_ack`), буферизация очереди, переподключение при смене токена, метод `isReady()`. |
 | `frontend/src/contexts/AuthContext.tsx` | Frontend / Context | Фазы 3, 5 | Модификация | Шифрование ключа при регистрации, восстановление при логине, явный `wsClient.disconnect()` при смене пользователя. |
-| `frontend/src/contexts/ChatContext.tsx` | Frontend / Context | Фазы 1, 3, 4, 5 | Модификация | Envelope E2EE, 4с ACK safety timeout, авто-синхронизация `refreshChats`, удаление синтетического «Избранного». |
+| `frontend/src/contexts/ChatContext.tsx` | Frontend / Context | Фазы 1, 3, 4, 5 | Модификация | Envelope E2EE, метод `addChatMembers`, синхронизация ключей истории (Key Re-wrapping), WebSocket-слушатели `chat.members_updated` и `chat.keys_synced`, удаление «Избранного», резолв `senderUsername`. |
 | `frontend/src/components/layout/Sidebar.tsx` | Frontend / UI | Фаза 5 | Модификация | Удаление пункта меню «Избранное», иконки `Bookmark` и неиспользуемого `useChat`. |
-| `frontend/src/components/chat/ChatListItem.tsx` | Frontend / UI | Фазы 4, 5 | Модификация | Защищенный доступ `chat.members || []`, удаление синтетического аватара и логики «Избранное». |
-| `frontend/src/components/ChatWindow.tsx` | Frontend / UI | Фазы 4, 5 | Модификация | Защищенный доступ к `members`, список участников группы, удаление заглушек и логики «Избранное». |
+| `frontend/src/components/ChatList.tsx` | Frontend / UI | Фаза 5 | Модификация | Динамический поиск участников группы в PostgreSQL, опциональный выбор участников при создании группы. |
+| `frontend/src/components/chat/ChatListItem.tsx` | Frontend / UI | Фазы 4, 5 | Модификация | Защищенный доступ `chat.members || []`, удаление синтетического аватара и логики «Избранное», префикс автора в группах. |
+| `frontend/src/components/ChatWindow.tsx` | Frontend / UI | Фазы 4, 5 | Модификация | Кнопки и модальное окно `AddMembersModal` для добавления участников, список участников группы, проброс `senderUsername`. |
 | `frontend/src/components/ErrorBoundary.tsx` | Frontend / UI | Фаза 4 | Новый | Telegram-styled перехватчик фатальных ошибок React-дерева с кнопкой восстановления. |
 | `frontend/src/App.tsx` | Frontend / Core | Фаза 4 | Модификация | Подключение `ErrorBoundary` на верхнем уровне приложения. |
-| `frontend/src/components/chat/MessageBubble.tsx` | Frontend / UI | Фаза 3 | Модификация | Отображение двух зеленых галочек (`CheckCheck`) для прочитанных сообщений. |
+| `frontend/src/components/chat/MessageBubble.tsx` | Frontend / UI | Фазы 3, 5 | Модификация | Отображение двух зеленых галочек (`CheckCheck`), аватара с инициалами и цветного ника `@username` в группах. |
 | `frontend/tests/hooks/useCrypto.test.ts` | Frontend / Tests | Фаза 3 | Модификация | Интеграционные тесты Zero-Knowledge Key Vault (успешное восстановление и отказ при неверном пароле). |
 | `frontend/nginx.conf` | Frontend / Nginx | Фаза 2 | Модификация | Конфигурация SSL (порт 443), TLSv1.2/1.3, HTTPS и WSS проксирование. |
 | `frontend/Dockerfile` | Frontend / Docker | Фаза 2 | Модификация | Автоматическая генерация fallback SSL-сертификата при сборке, порт 443. |

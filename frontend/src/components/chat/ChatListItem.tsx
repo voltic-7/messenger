@@ -81,13 +81,15 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
                   </span>
                 )}
                 {/* Group message sender prefix */}
-                {chat.isGroup && !isLastMsgOutgoing && lastMessage.senderUsername && (
+                {chat.isGroup && !isLastMsgOutgoing && (lastMessage.senderUsername || chat.members?.find((m) => m.id === lastMessage.senderId || (m as any).userId === lastMessage.senderId)?.username) && (
                   <span className="text-white/90 font-medium shrink-0">
-                    {lastMessage.senderUsername}:
+                    {lastMessage.senderUsername || chat.members?.find((m) => m.id === lastMessage.senderId || (m as any).userId === lastMessage.senderId)?.username}:
                   </span>
                 )}
                 <span className={`truncate ${isActive ? 'text-white/90' : 'text-[#708499]'}`}>
-                  {truncate(lastMessage.content || '', 36)}
+                  {lastMessage.content === '[E2EE_KEY_UNAVAILABLE]' || lastMessage.content === '[Зашифрованное E2EE сообщение]'
+                    ? 'Зашифрованное сообщение'
+                    : truncate(lastMessage.content || '', 36)}
                 </span>
               </div>
             ) : (

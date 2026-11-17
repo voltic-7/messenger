@@ -412,6 +412,105 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /chats/{chat_id}/members:
+    post:
+      summary: Добавление участников в существующую группу
+      tags:
+        - Chats
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: chat_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Идентификатор группового чата
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddMembersRequest'
+      responses:
+        '200':
+          description: Участники успешно добавлены
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Chat'
+        '400':
+          description: Чат не является групповым или список участников пуст
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Пользователь не состоит в группе
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /chats/{chat_id}/messages/sync-keys:
+    post:
+      summary: Синхронизация E2EE-ключей истории сообщений для добавленных участников
+      tags:
+        - Chats
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: chat_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Идентификатор группового чата
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SyncKeysRequest'
+      responses:
+        '200':
+          description: Ключи успешно синхронизированы
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncKeysResponse'
+        '400':
+          description: Неверный формат запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Пользователь не состоит в чате
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
 components:
   securitySchemes:
@@ -582,12 +681,25 @@ components:
           items:
             type: string
             format: uuid
-          description: Список идентификаторов участников чата
+          description: Список идентификаторов участников чата (необязательно для групп)
           example:
             - 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
       required:
         - isGroup
-        - memberIds
+
+    AddMembersRequest:
+      type: object
+      properties:
+        userIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Список идентификаторов добавляемых пользователей
+          example:
+            - 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+      required:
+        - userIds
 
     Message:
       type: object
@@ -747,6 +859,19 @@ components:
         - clientMsgId
         - status
 
+    WsKeysSyncedPayload:
+      type: object
+      description: Уведомление о завершении синхронизации ключей истории сообщений
+      properties:
+        chatId:
+          type: string
+          format: uuid
+        updatedCount:
+          type: integer
+      required:
+        - chatId
+        - updatedCount
+
     WsReadPayload:
       type: object
       description: Уведомление о прочтении сообщения
@@ -776,3 +901,48 @@ components:
           example: "INVALID_PAYLOAD"
       required:
         - message
+
+    SyncKeyItem:
+      type: object
+      description: Элемент синхронизации сессионного ключа сообщения
+      properties:
+        messageId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        wrappedKey:
+          type: string
+          description: Сессионный AES-ключ, зашифрованный открытым RSA-ключом участника
+      required:
+        - messageId
+        - userId
+        - wrappedKey
+
+    SyncKeysRequest:
+      type: object
+      description: Запрос пакетной синхронизации ключей для сообщений
+      properties:
+        updates:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncKeyItem'
+      required:
+        - updates
+
+    SyncKeysResponse:
+      type: object
+      description: Результат пакетной синхронизации ключей
+      properties:
+        success:
+          type: boolean
+        chatId:
+          type: string
+          format: uuid
+        updatedCount:
+          type: integer
+      required:
+        - success
+        - chatId
+        - updatedCount

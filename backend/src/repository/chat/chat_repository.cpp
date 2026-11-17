@@ -86,6 +86,28 @@ namespace database {
         }
     }
 
+    void ChatRepository::addMembers(const std::string& chatId, const std::vector<std::string>& userIds) {
+        if (userIds.empty()) return;
+        try {
+            auto connHandle = pool_->acquire();
+            pqxx::work txn(*connHandle);
+
+            for (const auto& uid : userIds) {
+                if (!uid.empty()) {
+                    txn.exec_params(
+                        "INSERT INTO chat_members (chat_id, user_id, joined_at) VALUES ($1::uuid, $2::uuid, NOW()) ON CONFLICT DO NOTHING;",
+                        chatId, uid
+                    );
+                }
+            }
+
+            txn.commit();
+            LOG_INFO("[DB] Добавлено {} участников в чат {}", userIds.size(), chatId);
+        } catch (const std::exception& e) {
+            LOG_ERROR("[DB] Ошибка добавления участников в чат {}: {}", chatId, e.what());
+        }
+    }
+
     std::vector<ChatRecord> ChatRepository::getUserChats(const std::string& userId) {
         std::vector<ChatRecord> chats;
         try {
@@ -160,6 +182,23 @@ namespace database {
         }
     }
 
+    bool ChatRepository::isGroup(const std::string& chatId) {
+        try {
+            auto connHandle = pool_->acquire();
+            pqxx::work txn(*connHandle);
+
+            auto res = txn.exec_params(
+                "SELECT is_group FROM chats WHERE id::text = $1;",
+                chatId
+            );
+            if (res.empty()) return false;
+            return res[0]["is_group"].as<bool>(false);
+        } catch (const std::exception& e) {
+            LOG_ERROR("[DB] Ошибка проверки типа чата {}: {}", chatId, e.what());
+            return false;
+        }
+    }
+
     bool ChatRepository::chatExists(const std::string& chatId) {
         try {
             auto connHandle = pool_->acquire();
@@ -194,6 +233,34 @@ namespace database {
             LOG_ERROR("[DB] Ошибка получения участников чата {}: {}", chatId, e.what());
         }
         return memberIds;
+    }
+
+    std::vector<ChatMemberInfo> ChatRepository::getChatMembers(const std::string& chatId) {
+        std::vector<ChatMemberInfo> members;
+        try {
+            auto connHandle = pool_->acquire();
+            pqxx::work txn(*connHandle);
+
+            auto rows = txn.exec_params(
+                "SELECT u.id::text, u.username, u.public_key "
+                "FROM users u "
+                "JOIN chat_members cm ON u.id = cm.user_id "
+                "WHERE cm.chat_id::text = $1 "
+                "ORDER BY cm.joined_at ASC;",
+                chatId
+            );
+
+            for (auto r : rows) {
+                ChatMemberInfo member;
+                member.userId = r["id"].as<std::string>();
+                member.username = r["username"].as<std::string>();
+                member.publicKey = r["public_key"].is_null() ? "" : r["public_key"].as<std::string>();
+                members.push_back(member);
+            }
+        } catch (const std::exception& e) {
+            LOG_ERROR("[DB] Ошибка получения подробного списка участников чата {}: {}", chatId, e.what());
+        }
+        return members;
     }
 
 } // namespace database

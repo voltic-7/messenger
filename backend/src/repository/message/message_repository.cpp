@@ -1,6 +1,7 @@
 #include "message_repository.h"
 #include "logger/logger.h"
 #include <pqxx/pqxx>
+#include <nlohmann/json.hpp>
 
 namespace database {
 
@@ -146,6 +147,66 @@ namespace database {
             LOG_ERROR("[DB] Ошибка обновления статуса прочтения сообщений: {}", e.what());
         }
         return updated;
+    }
+
+    int MessageRepository::batchUpdateRecipientKeys(const std::string& chatId, const std::vector<RecipientKeyUpdate>& updates) {
+        if (updates.empty()) {
+            return 0;
+        }
+
+        int updatedCount = 0;
+        try {
+            auto connHandle = pool_->acquire();
+            pqxx::work txn(*connHandle);
+
+            for (const auto& item : updates) {
+                if (item.messageId.empty() || item.userId.empty() || item.wrappedKey.empty()) {
+                    continue;
+                }
+
+                auto res = txn.exec_params(
+                    "SELECT content FROM messages WHERE id::text = $1 AND chat_id::text = $2 FOR UPDATE;",
+                    item.messageId, chatId
+                );
+
+                if (res.empty()) {
+                    continue;
+                }
+
+                std::string rawContent = res[0]["content"].is_null() ? "" : res[0]["content"].as<std::string>();
+                if (rawContent.empty() || rawContent.front() != '{') {
+                    continue;
+                }
+
+                try {
+                    auto j = nlohmann::json::parse(rawContent);
+                    if (!j.is_object()) {
+                        continue;
+                    }
+
+                    if (!j.contains("recipientKeys") || !j["recipientKeys"].is_object()) {
+                        j["recipientKeys"] = nlohmann::json::object();
+                    }
+
+                    j["recipientKeys"][item.userId] = item.wrappedKey;
+                    std::string newContent = j.dump();
+
+                    txn.exec_params(
+                        "UPDATE messages SET content = $1 WHERE id::text = $2 AND chat_id::text = $3;",
+                        newContent, item.messageId, chatId
+                    );
+                    updatedCount++;
+                } catch (const std::exception& jsonEx) {
+                    LOG_WARN("[DB] Не удалось распарсить JSON сообщения {}: {}", item.messageId, jsonEx.what());
+                }
+            }
+
+            txn.commit();
+            LOG_INFO("[DB] batchUpdateRecipientKeys: успешно обновлено {} из {} записей для чата {}", updatedCount, updates.size(), chatId);
+        } catch (const std::exception& e) {
+            LOG_ERROR("[DB] Ошибка пакетного обновления recipientKeys в чате {}: {}", chatId, e.what());
+        }
+        return updatedCount;
     }
 
 } // namespace database

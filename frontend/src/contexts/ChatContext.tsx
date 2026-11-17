@@ -27,6 +27,7 @@ interface ChatContextType {
   retryMessage: (messageId: string) => Promise<void>;
   createDirectChat: (user: User) => Promise<Chat>;
   createGroupChat: (name: string, memberIds: string[]) => Promise<Chat>;
+  addChatMembers: (chatId: string, userIds: string[]) => Promise<void>;
   refreshChats: () => Promise<void>;
 }
 
@@ -184,9 +185,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return rawContent;
       }
 
-      if (payload.recipientKeys && user?.id && keysData?.privateKeyPem) {
+      if (payload.recipientKeys && user?.id) {
         const myWrappedKey = payload.recipientKeys[user.id];
-        if (myWrappedKey) {
+        if (myWrappedKey && keysData?.privateKeyPem) {
           try {
             const privKey = await CryptoService.importPrivateKeyPem(keysData.privateKeyPem);
             const unwrappedAes = await CryptoService.decryptSessionKeyWithRsa(myWrappedKey, privKey);
@@ -194,6 +195,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           } catch (rsaErr) {
             console.warn('Group RSA unwrapping failed:', rsaErr);
           }
+        }
+        // If recipientKeys is present but doesn't include current user, message was sent prior to user joining
+        if (!myWrappedKey) {
+          return '[E2EE_KEY_UNAVAILABLE]';
         }
       }
 
@@ -282,15 +287,23 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsLoadingMessages(true);
       try {
         const rawMsgs = await api.getMessages(activeChatId);
+        const currentChat = chats.find((c) => c.id === activeChatId) || activeChat;
         const processed = await Promise.all(
           rawMsgs.map(async (m) => {
             const rawContent = m.content || m.encryptedContent || '';
             const decryptedContent = await decryptMessageContent(rawContent);
+            const senderId = m.senderId || (m as any).sender_id;
+            const senderMember = currentChat?.members?.find(
+              (mem) => mem.id === senderId || (mem as any).userId === senderId
+            );
+            const resolvedSenderUsername = m.senderUsername || (m as any).sender_username || senderMember?.username;
             return {
               ...m,
+              senderId,
+              senderUsername: resolvedSenderUsername,
               content: decryptedContent,
               encryptedContent: rawContent,
-              isOutgoing: m.senderId === user.id || m.senderUsername === user.username,
+              isOutgoing: senderId === user.id || resolvedSenderUsername === user.username,
             };
           })
         );
@@ -333,13 +346,25 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!user) return;
 
     const handleIncomingMessage = async (incoming: any) => {
-      const isOutgoing = incoming.senderId === user.id || incoming.senderUsername === user.username;
+      const incomingChatId = incoming.chatId || incoming.chat_id;
+      const targetChat = chats.find((c) => c.id === incomingChatId) || (activeChatId === incomingChatId ? activeChat : null);
+      const senderId = incoming.senderId || incoming.sender_id || incoming.from_user_id;
+      const senderMember = targetChat?.members?.find(
+        (m) => m.id === senderId || (m as any).userId === senderId
+      );
+      const resolvedSenderUsername = incoming.senderUsername || incoming.sender_username || senderMember?.username;
+
+      const isOutgoing = senderId === user.id || resolvedSenderUsername === user.username;
       const rawContent = incoming.content || incoming.encryptedContent || '';
       const decryptedContent = await decryptMessageContent(rawContent);
-      const isCurrentChat = incoming.chatId === activeChatId;
+      const isCurrentChat = incomingChatId === activeChatId;
 
       const enrichedMsg: Message = {
         ...incoming,
+        id: incoming.id || incoming.message_id,
+        chatId: incomingChatId,
+        senderId,
+        senderUsername: resolvedSenderUsername,
         content: decryptedContent,
         encryptedContent: rawContent,
         isOutgoing,
@@ -393,6 +418,55 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       refreshChats();
     };
     const unsubChatCreated = wsClient.on('chat.created' as any, handleChatCreated);
+
+    const handleMembersUpdated = (payload: any) => {
+      if (!payload || !payload.chatId) return;
+      if (payload.members) {
+        setChats((prev) =>
+          prev.map((c) =>
+            c.id === payload.chatId ? { ...c, members: payload.members } : c
+          )
+        );
+      }
+      refreshChats();
+    };
+    const unsubMembersUpdated = wsClient.on('chat.members_updated' as any, handleMembersUpdated);
+
+    const handleKeysSynced = async (payload: any) => {
+      const targetChatId = payload?.chatId || payload?.chat_id;
+      if (!targetChatId) return;
+
+      try {
+        const rawMsgs = await api.getMessages(targetChatId);
+        const targetChat = chats.find((c) => c.id === targetChatId) || (activeChatId === targetChatId ? activeChat : null);
+        const processed = await Promise.all(
+          rawMsgs.map(async (m) => {
+            const rawContent = m.encryptedContent || m.content || '';
+            const decryptedContent = await decryptMessageContent(rawContent);
+            const senderId = m.senderId || (m as any).sender_id;
+            const senderMember = targetChat?.members?.find(
+              (mem) => mem.id === senderId || (mem as any).userId === senderId
+            );
+            const resolvedSenderUsername = m.senderUsername || (m as any).sender_username || senderMember?.username;
+            return {
+              ...m,
+              senderId,
+              senderUsername: resolvedSenderUsername,
+              content: decryptedContent,
+              encryptedContent: rawContent,
+              isOutgoing: senderId === user.id || resolvedSenderUsername === user.username,
+            };
+          })
+        );
+        setMessagesMap((prev) => ({
+          ...prev,
+          [targetChatId]: processed,
+        }));
+      } catch (err) {
+        console.warn('Failed to reload messages on chat.keys_synced:', err);
+      }
+    };
+    const unsubKeysSynced = wsClient.on('chat.keys_synced' as any, handleKeysSynced);
 
     const handleMessageAck = (ack: any) => {
       if (!ack || !ack.chatId) return;
@@ -466,10 +540,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       unsubMsg();
       unsubNewMsg();
       unsubChatCreated();
+      unsubMembersUpdated();
       unsubAck1();
       unsubAck2();
       unsubRead1();
       unsubRead2();
+      unsubKeysSynced();
       unsubErr();
     };
   }, [user, activeChatId, decryptMessageContent, refreshChats]);
@@ -519,12 +595,20 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
+      setMessagesMap((prev) => ({
+        ...prev,
+        [activeChatId]: (prev[activeChatId] || []).map((m) =>
+          m.id === clientMsgId ? { ...m, encryptedContent: networkPayload } : m
+        ),
+      }));
+
       // 3. Send through WebSocket if ready, otherwise fallback to API
       if (wsClient.isReady()) {
         wsClient.send('message', {
           chatId: activeChatId,
           content: networkPayload,
           clientMsgId,
+          senderUsername: user.username,
         });
 
         // Safety timeout: if ACK not received within 4s, fallback to HTTP API
@@ -743,6 +827,122 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [user]
   );
 
+  const addChatMembers = useCallback(
+    async (chatId: string, userIds: string[]): Promise<void> => {
+      const updatedChat = await api.addChatMembers(chatId, userIds);
+      setChats((prev) =>
+        prev.map((c) =>
+          c.id === chatId ? { ...c, members: updatedChat.members || c.members } : c
+        )
+      );
+      await refreshChats();
+
+      // Client-side E2EE Key Re-wrapping: share past history keys with new members
+      if (user?.id && keysData?.privateKeyPem && userIds.length > 0) {
+        try {
+          const newMembers = (updatedChat.members || []).filter(
+            (m) => userIds.includes(m.id || (m as any).userId) && m.publicKey
+          );
+          if (newMembers.length > 0) {
+            const serverMsgs = await api.getMessages(chatId, 100);
+            const currentMsgs = messagesMap[chatId] || [];
+            const msgMapById = new Map<string, Message>();
+            serverMsgs.forEach((m) => msgMapById.set(m.id, m));
+            currentMsgs.forEach((m) => {
+              if (!msgMapById.has(m.id)) msgMapById.set(m.id, m);
+            });
+            const msgsToSync = Array.from(msgMapById.values());
+
+            const privKey = await CryptoService.importPrivateKeyPem(keysData.privateKeyPem);
+            const importedMemberKeys: { userId: string; cryptoKey: CryptoKey }[] = [];
+            for (const member of newMembers) {
+              if (!member.publicKey) continue;
+              try {
+                const pubKey = await CryptoService.importPublicKeyPem(member.publicKey);
+                importedMemberKeys.push({ userId: member.id || (member as any).userId, cryptoKey: pubKey });
+              } catch (pubErr) {
+                console.warn(`Failed to import public key for member ${member.id}:`, pubErr);
+              }
+            }
+
+            if (importedMemberKeys.length > 0) {
+              const updates: { messageId: string; userId: string; wrappedKey: string }[] = [];
+
+              for (const msg of msgsToSync) {
+                const raw = msg.encryptedContent || msg.content;
+                if (!raw || typeof raw !== 'string' || !raw.startsWith('{')) continue;
+
+                let payload: EncryptedPayload;
+                try {
+                  payload = JSON.parse(raw);
+                } catch {
+                  continue;
+                }
+
+                if (!payload || !payload.recipientKeys) continue;
+                const myWrappedKey =
+                  payload.recipientKeys[user.id] ||
+                  Object.entries(payload.recipientKeys).find(
+                    ([k]) => k.toLowerCase() === user.id.toLowerCase()
+                  )?.[1];
+                if (!myWrappedKey) continue;
+
+                try {
+                  const unwrappedAes = await CryptoService.decryptSessionKeyWithRsa(myWrappedKey, privKey);
+                  for (const target of importedMemberKeys) {
+                    const alreadyHasKey =
+                      payload.recipientKeys[target.userId] ||
+                      Object.keys(payload.recipientKeys).some(
+                        (k) => k.toLowerCase() === target.userId.toLowerCase()
+                      );
+                    if (!alreadyHasKey) {
+                      const newWrappedKey = await CryptoService.encryptSessionKeyWithRsa(unwrappedAes, target.cryptoKey);
+                      updates.push({
+                        messageId: msg.id,
+                        userId: target.userId,
+                        wrappedKey: newWrappedKey,
+                      });
+                    }
+                  }
+                } catch (unwrapErr) {
+                  console.warn(`Failed to re-wrap key for message ${msg.id}:`, unwrapErr);
+                }
+              }
+
+              if (updates.length > 0) {
+                await api.syncMessageRecipientKeys(chatId, updates);
+                setMessagesMap((prev) => {
+                  const list = prev[chatId] || [];
+                  const updatedList = list.map((m) => {
+                    const matchUpdates = updates.filter((u) => u.messageId === m.id);
+                    if (matchUpdates.length === 0) return m;
+                    try {
+                      const p = JSON.parse(m.encryptedContent || m.content);
+                      p.recipientKeys = p.recipientKeys || {};
+                      matchUpdates.forEach((u) => {
+                        p.recipientKeys[u.userId] = u.wrappedKey;
+                      });
+                      return {
+                        ...m,
+                        encryptedContent: JSON.stringify(p),
+                      };
+                    } catch {
+                      return m;
+                    }
+                  });
+                  return { ...prev, [chatId]: updatedList };
+                });
+              }
+            }
+          }
+        } catch (syncErr) {
+          console.warn('Background E2EE key sync encountered an error:', syncErr);
+        }
+      }
+    },
+    [user?.id, keysData?.privateKeyPem, messagesMap, refreshChats]
+  );
+
   const selectChat = useCallback((chatId: string | null) => {
     setActiveChatId(chatId);
   }, []);
@@ -793,6 +993,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         retryMessage,
         createDirectChat,
         createGroupChat,
+        addChatMembers,
         refreshChats,
       }}
     >

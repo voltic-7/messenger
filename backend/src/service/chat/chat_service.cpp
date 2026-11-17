@@ -34,4 +34,30 @@ namespace service {
         return chatRepo_.getChatMemberIds(chatId);
     }
 
+    bool ChatService::isGroupChat(const std::string& chatId) {
+        return chatRepo_.isGroup(chatId);
+    }
+
+    bool ChatService::addMembers(const std::string& chatId, const std::string& requesterUserId, const std::vector<std::string>& userIds) {
+        if (!isUserInChat(chatId, requesterUserId)) {
+            return false;
+        }
+        if (!isGroupChat(chatId)) {
+            return false;
+        }
+        chatRepo_.addMembers(chatId, userIds);
+        return true;
+    }
+
+    std::vector<database::ChatMemberInfo> ChatService::getChatMembers(const std::string& chatId) {
+        return chatRepo_.getChatMembers(chatId);
+    }
+
+    int ChatService::syncMessageKeys(const std::string& chatId, const std::string& requesterUserId, const std::vector<database::RecipientKeyUpdate>& updates) {
+        if (!isUserInChat(chatId, requesterUserId)) {
+            return -1;
+        }
+        return messageRepo_.batchUpdateRecipientKeys(chatId, updates);
+    }
+
 } // namespace service

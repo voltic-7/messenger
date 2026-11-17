@@ -1,7 +1,7 @@
 import React from 'react';
 import { Message } from '../../types';
 import { formatMessageTime, getUsernameColor, getInitials, getAvatarColors } from '../../utils/formatters';
-import { Check, CheckCheck, Clock, AlertCircle } from 'lucide-react';
+import { Check, CheckCheck, Clock, AlertCircle, Lock } from 'lucide-react';
 
 interface MessageBubbleProps {
   message: Message;
@@ -43,8 +43,9 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
     return <Check className="w-3.5 h-3.5 text-[#6c98c6]" />;
   };
 
-  const senderColor = getUsernameColor(message.senderUsername);
-  const avatarColors = getAvatarColors(message.senderUsername);
+  const displayName = message.senderUsername || (showSenderHeader && !isOutgoing ? 'Участник' : '');
+  const senderColor = getUsernameColor(displayName);
+  const avatarColors = getAvatarColors(displayName);
 
   return (
     <div
@@ -53,11 +54,11 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
       }`}
     >
       {/* Group Sender Avatar on incoming messages */}
-      {!isOutgoing && showSenderHeader && message.senderUsername && (
+      {!isOutgoing && showSenderHeader && displayName && (
         <div
           className={`w-7 h-7 rounded-full bg-gradient-to-br ${avatarColors.from} ${avatarColors.to} flex items-center justify-center text-white text-[11px] font-semibold shrink-0 mb-0.5 select-none shadow-sm`}
         >
-          {getInitials(message.senderUsername)}
+          {getInitials(displayName)}
         </div>
       )}
 
@@ -70,19 +71,26 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
         } ${message.status === 'failed' ? 'border border-rose-500/50' : ''}`}
       >
         {/* Sender Name in Group */}
-        {showSenderHeader && !isOutgoing && message.senderUsername && (
+        {showSenderHeader && !isOutgoing && displayName && (
           <div
             className="text-[13px] font-medium mb-0.5 select-none"
             style={{ color: senderColor }}
           >
-            @{message.senderUsername}
+            @{displayName}
           </div>
         )}
 
         {/* Message Content */}
-        <div className="break-words whitespace-pre-wrap select-text pr-14">
-          {message.content}
-        </div>
+        {message.content === '[E2EE_KEY_UNAVAILABLE]' || message.content === '[Зашифрованное E2EE сообщение]' ? (
+          <div className="flex items-center gap-1.5 text-[12.5px] text-[#8ea4be] italic py-0.5 select-none pr-14">
+            <Lock className="w-3.5 h-3.5 text-amber-400/90 shrink-0" />
+            <span>Сообщение отправлено до вашего вступления в группу</span>
+          </div>
+        ) : (
+          <div className="break-words whitespace-pre-wrap select-text pr-14">
+            {message.content}
+          </div>
+        )}
 
         {/* Time and Status in Bottom Right Corner (Telegram Style) */}
         <div

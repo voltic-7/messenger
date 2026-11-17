@@ -31,6 +31,18 @@ namespace service {
         // Получение ID участников чата
         std::vector<std::string> getChatMemberIds(const std::string& chatId);
 
+        // Проверка, является ли чат групповым
+        bool isGroupChat(const std::string& chatId);
+
+        // Добавление участников в чат с проверкой прав запрашивающего
+        bool addMembers(const std::string& chatId, const std::string& requesterUserId, const std::vector<std::string>& userIds);
+
+        // Получение подробного списка участников чата
+        std::vector<database::ChatMemberInfo> getChatMembers(const std::string& chatId);
+
+        // Синхронизация recipientKeys для сообщений чата при добавлении участников
+        int syncMessageKeys(const std::string& chatId, const std::string& requesterUserId, const std::vector<database::RecipientKeyUpdate>& updates);
+
     private:
         database::ChatRepository& chatRepo_;
         database::MessageRepository& messageRepo_;
