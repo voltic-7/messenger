@@ -29,6 +29,8 @@
    - [5.4. DevOps & Tooling: Скрипты проверки готовности и производственные переменные](#54-devops--tooling-скрипты-проверки-готовности-и-производственные-переменные)
    - [5.5. Frontend Security: Устранение обхода аутентификации (Удаление Mock-режима)](#55-frontend-security-устранение-обхода-аутентификации-удаление-mock-режима)
    - [5.6. UI/UX & Robustness: Устранение вылета в фиолетовый экран при создании чата](#56-uiux--robustness-устранение-вылета-в-фиолетовый-экран-при-создании-чата)
+   - [5.7. Realtime & WebSocket: Устранение задержки первых сообщений, дублирования в БД и оповещение о создании диалога](#57-realtime--websocket-устранение-задержки-первых-сообщений-дублирования-в-бд-и-оповещение-о-создании-диалога)
+   - [5.8. WebSocket Session & Delivery: Устранение устаревшей сессии сокета и 4-секундный тайм-аут с fallback на HTTP](#58-websocket-session--delivery-устранение-устаревшей-сессии-сокета-и-4-секундный-тайм-аут-с-fallback-на-http)
 6. [Сводная таблица всех измененных файлов](#сводная-таблица-всех-измененных-файлов)
 7. [Инструкции по сборке и запуску тестов](#инструкции-по-сборке-и-запуску-тестов)
 
@@ -439,6 +441,47 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
   3. В `ChatListItem.tsx` и `ChatWindow.tsx` доступ к участникам чата защищен безопасными фолбэками: `const members = chat.members || [];`.
   4. Создан компонент `ErrorBoundary.tsx` в стилистике Telegram, предотвращающий «белый/фиолетовый экран смерти» и предоставляющий пользователю дружественный экран восстановления. Компонент подключен на корневом уровне в `App.tsx`.
 
+### 5.7. Realtime & WebSocket: Устранение задержки первых сообщений, дублирования в БД и оповещение о создании диалога
+- **Цель:** Обеспечить мгновенную доставку сообщений и появление новых чатов в реальном времени без необходимости ручной перезагрузки страницы (F5), устранить дублирование записей сообщений в PostgreSQL при отправке.
+- **Затронутые файлы:**
+  - `backend/src/transport/http/router/http_router.h`, `.cpp`
+  - `backend/src/transport/http/handlers/chat/chat_handler.h`, `.cpp`
+  - `backend/src/transport/ws/handlers/ws_message_handler.cpp`
+  - `backend/src/main.cpp`
+  - `frontend/src/services/websocket.ts`
+  - `frontend/src/types/api.ts`
+  - `frontend/src/contexts/ChatContext.tsx`
+- **Реализация:**
+  1. В `frontend/src/services/websocket.ts` внедрен надежный Handshake-гейт `isAuthenticated`: отправка пакета `auth` происходит немедленно на событие `onopen`, а очередь бизнес-пакетов (`message`, `chat.read`) удерживается в буфере и сбрасывается (`flushQueue`) строго после получения серверного подтверждения `auth_ack`. Добавлен метод `isReady()`.
+  2. В `backend/src/main.cpp`, `http_router` и `chat_handler` передан экземпляр `WsConnectionManager`. В эндпоинте `POST /api/chats` при создании нового диалога формируется и рассылается событие `chat.created` всем участникам, благодаря чему у получателя чат мгновенно появляется в списке без F5.
+  3. В `backend/src/transport/http/handlers/chat/chat_handler.cpp` в `POST /api/chats/<string>/messages` добавлена рассылка через сокет всем подключенным участникам диалога.
+  4. В `backend/src/transport/ws/handlers/ws_message_handler.cpp` в исходящие сообщения добавлена точная метка времени `createdAt` / `created_at` (ISO 8601 UTC).
+  5. В `frontend/src/types/api.ts` тип `'chat.created'` включен в объединение `WsEventType`.
+  6. В `frontend/src/contexts/ChatContext.tsx`:
+     - Добавлена подписка на событие `chat.created` с автоматическим добавлением чата в стейт `chats`.
+     - В `handleIncomingMessage` добавлена защитная авто-подгрузка `api.getChats()` при получении сообщения в чат, отсутствующий в локальном стейте.
+     - В `sendMessage` и `retryMessage` устранена двойная отправка: при активном сокете (`wsClient.isReady()`) сообщение отправляется только через WebSocket, исключая создание дублирующих строк в БД. HTTP API используется в качестве резервного канала при разрыве сокета.
+
+
+### 5.8. WebSocket Session & Delivery: Устранение устаревшей сессии сокета и 4-секундный тайм-аут с fallback на HTTP API
+- **Цель:** Исключить зависание сообщений со статусом «отправка» (иконка часов `🕒`) при смене пользователя или временных сбоях сокета, гарантировать обновление списка диалогов у получателя при создании нового чата.
+- **Затронутые файлы:**
+  - `backend/src/transport/ws/hub/ws_connection_manager.cpp`
+  - `frontend/src/services/websocket.ts`
+  - `frontend/src/contexts/AuthContext.tsx`
+  - `frontend/src/contexts/ChatContext.tsx`
+- **Реализация:**
+  1. В `frontend/src/services/websocket.ts`:
+     - В методе `connect(token)` добавлена проверка актуальности токена: если передан новый токен пользователя, соединение немедленно закрывается с очисткой состояния (`isAuthenticated = false`) и открывается заново. Устранен ранний `return`, препятствовавший переавторизации в той же вкладке.
+     - В методе `disconnect()` сбрасываются токен, флаг авторизации и очередь сообщений.
+  2. В `frontend/src/contexts/AuthContext.tsx`:
+     - При вызове `login()` и `register()` вызывается явный `wsClient.disconnect()` перед инициализацией нового сеанса `wsClient.connect(token)`, гарантируя чистую авторизацию сокета под новым пользователем.
+  3. В `backend/src/transport/ws/hub/ws_connection_manager.cpp`:
+     - В методе `addConnection` реализована очистка устаревших записей пользователя из `connections_`, если дескриптор соединения `conn` переназначается новому `userId`.
+  4. В `frontend/src/contexts/ChatContext.tsx`:
+     - В методах `sendMessage` и `retryMessage` внедрен 4-секундный тайм-аут: если квитанция подтверждения доставки (ACK) от WebSocket-сервера не поступила в течение 4 секунд, клиент автоматически отправляет сообщение через надежный резервный канал `api.sendMessage(...)`, переводя статус из `sending` в `sent`.
+     - Добавлена обработка событий `'error'` от WebSocket.
+     - При получении события `chat.created` или входящего сообщения от нового диалога вызывается `refreshChats()` с полной расшифровкой E2EE и сохранением диалога «Избранное».
 ---
 
 ## 6. Сводная таблица всех измененных файлов
@@ -454,11 +497,13 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
 | `backend/src/transport/http/handlers/auth/auth_handler.cpp` | Backend / HTTP | Фаза 3 | Модификация | Парсинг и отдача `encryptedPrivateKey` в `/api/auth/register`, `/api/auth/login`, `/api/auth/me`. |
 | `backend/src/repository/message/message_repository.h`, `.cpp` | Backend / Repo | Фазы 2, 3 | Модификация | Поле `isRead`, выборка `is_read` и атомарный метод `markMessagesAsRead`. |
 | `backend/src/service/chat/chat_service.h`, `.cpp` | Backend / Service | Фазы 1, 2, 3 | Модификация | Добавлен `isUserInChat`, пагинация `beforeTimestamp` и метод `markMessagesAsRead`. |
-| `backend/src/transport/http/handlers/chat/chat_handler.cpp` | Backend / HTTP | Фазы 1, 2, 3, 4 | Модификация | Проверка прав (401/403), пагинация, выдача `isRead`, эндпоинт `POST /api/chats/<id>/read`, возврат `members` при создании диалога. |
-| `backend/src/transport/ws/handlers/ws_message_handler.cpp` | Backend / WS | Фазы 1, 3 | Модификация | Проверка прав, обновление `is_read` в БД и рассылка события `chat.message_read`. |
+| `backend/src/transport/http/router/http_router.h`, `.cpp` | Backend / HTTP | Фаза 4 | Модификация | Передача `WsConnectionManager` в HTTP-роутер и регистрацию чат-обработчиков. |
+| `backend/src/transport/http/handlers/chat/chat_handler.h`, `.cpp` | Backend / HTTP | Фазы 1, 2, 3, 4 | Модификация | Проверка прав (401/403), пагинация, выдача `isRead`, рассылка `chat.created` и WebSocket-бродкаст в `POST /messages`. |
+| `backend/src/transport/ws/handlers/ws_message_handler.cpp` | Backend / WS | Фазы 1, 3, 4 | Модификация | Проверка прав, обновление `is_read` в БД, рассылка `chat.message_read`, генерация ISO `createdAt`. |
+| `backend/src/transport/ws/hub/ws_connection_manager.cpp` | Backend / WS | Фаза 5 | Модификация | Очистка устаревших связок пользователь-сокет при повторной авторизации с того же соединения. |
 | `backend/src/repository/chat/chat_repository.h`, `.cpp` | Backend / Repo | Фаза 2 | Модификация | Подключение к пулу соединений `ConnectionPool`. |
 | `backend/src/repository/connection_pool.h`, `.cpp` | Backend / Repo | Фаза 2 | Новый | Потокобезопасный пул соединений PostgreSQL с RAII-дескрипторами `ConnectionHandle`. |
-| `backend/src/main.cpp` | Backend / Main | Фазы 2, 4 | Модификация | Создание единого экземпляра `ConnectionPool`, глубокий healthcheck с проверкой БД и конфигурируемый CORS. |
+| `backend/src/main.cpp` | Backend / Main | Фазы 2, 4 | Модификация | Подключение `ConnectionPool`, healthcheck БД, конфигурируемый CORS, передача `wsManager` в `HttpRouter`. |
 | `backend/src/config/config.h`, `.cpp` | Backend / Config | Фаза 4 | Модификация | Поддержка переменной `CORS_ALLOWED_ORIGINS` и оптимизация логирования при наличии системных переменных. |
 | `api/openapi/openapi.yaml` | API / Docs | Фаза 4 | Модификация | 100% актуализация схемы OpenAPI 3.0 со всеми новыми маршрутами и DTO. |
 | `.env.example` | DevOps / Config | Фаза 4 | Модификация | Добавлены `FRONTEND_SSL_PORT` и `CORS_ALLOWED_ORIGINS`. |
@@ -467,14 +512,14 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
 | `backend/tests/crypto/test_crypto.cpp` | Backend / Tests | Фаза 1 | Новый | Модульные тесты PBKDF2, JWT HS256, защиты от подделки и истечения срока токена. |
 | `frontend/src/security/crypto/crypto.ts` | Frontend / Crypto | Фаза 3 | Модификация | Методы `deriveKeyFromPassword` (PBKDF2), `encryptPrivateKey` и `decryptPrivateKey` (AES-GCM). |
 | `frontend/src/types/user.ts` | Frontend / Types | Фаза 3 | Модификация | Добавлено опциональное поле `encryptedPrivateKey?: string` в интерфейс `User`. |
-| `frontend/src/types/api.ts` | Frontend / Types | Фаза 3 | Модификация | Поле `encryptedPrivateKey` в `AuthResponse`, сокет-типы `chat.read`, `chat.message_read` и др. |
+| `frontend/src/types/api.ts` | Frontend / Types | Фазы 3, 4 | Модификация | Поле `encryptedPrivateKey`, сокет-типы `chat.created`, `chat.read`, `chat.message_read` и др. |
 | `frontend/src/types/message.ts` | Frontend / Types | Фаза 1 | Модификация | Добавлено поле `recipientKeys?: Record<string, string>` в `EncryptedPayload`. |
 | `frontend/src/services/api.ts` | Frontend / API | Фазы 2, 3, 4 | Модификация | Поддержка `encryptedPrivateKey`, пагинация, метод `markChatAsRead`, полное удаление mock-режима. |
 | `frontend/src/components/auth/LoginForm.tsx` | Frontend / UI | Фаза 4 | Модификация | Локализация ошибок (401) на русский язык и удаление блока демо-аккаунтов. |
 | `frontend/src/components/auth/RegisterForm.tsx` | Frontend / UI | Фаза 4 | Модификация | Локализация ошибок (409) на русский язык. |
-| `frontend/src/services/websocket.ts` | Frontend / WS | Фаза 4 | Модификация | Удаление режима эмуляции бот-сообщений. |
-| `frontend/src/contexts/AuthContext.tsx` | Frontend / Context | Фаза 3 | Модификация | Шифрование приватного ключа при регистрации и автоматическое восстановление при логине. |
-| `frontend/src/contexts/ChatContext.tsx` | Frontend / Context | Фазы 1, 3, 4 | Модификация | Групповой Envelope E2EE, отправка `chat.read`, нормализация участников `members` при создании диалога. |
+| `frontend/src/services/websocket.ts` | Frontend / WS | Фазы 4, 5 | Модификация | Auth Gate (`auth_ack`), буферизация очереди, переподключение при смене токена, метод `isReady()`. |
+| `frontend/src/contexts/AuthContext.tsx` | Frontend / Context | Фазы 3, 5 | Модификация | Шифрование ключа при регистрации, восстановление при логине, явный `wsClient.disconnect()` при смене пользователя. |
+| `frontend/src/contexts/ChatContext.tsx` | Frontend / Context | Фазы 1, 3, 4, 5 | Модификация | Envelope E2EE, 4с ACK safety timeout с HTTP fallback, авто-синхронизация `refreshChats` при новых чатах. |
 | `frontend/src/components/chat/ChatListItem.tsx` | Frontend / UI | Фаза 4 | Модификация | Защищенный доступ `chat.members || []` при поиске собеседника. |
 | `frontend/src/components/ChatWindow.tsx` | Frontend / UI | Фаза 4 | Модификация | Защищенный доступ `activeChat.members || []` для предотвращения размонтирования компонента. |
 | `frontend/src/components/ErrorBoundary.tsx` | Frontend / UI | Фаза 4 | Новый | Telegram-styled перехватчик фатальных ошибок React-дерева с кнопкой восстановления. |

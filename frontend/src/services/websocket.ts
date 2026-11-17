@@ -13,6 +13,7 @@ class WebSocketClient {
   private reconnectTimeout: number | null = null;
   private pingInterval: number | null = null;
   private isConnected = false;
+  private isAuthenticated = false;
   private token: string | null = null;
   private messageQueue: WsEventPacket[] = [];
 
@@ -29,8 +30,27 @@ class WebSocketClient {
   }
 
   connect(token?: string) {
-    if (token) this.token = token;
+    if (token && token !== this.token) {
+      this.token = token;
+      this.isAuthenticated = false;
+      if (this.socket) {
+        try {
+          this.socket.close();
+        } catch {}
+        this.socket = null;
+      }
+    } else if (token) {
+      this.token = token;
+    }
+
     if (this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) {
+      if (!this.isAuthenticated && this.token && this.socket.readyState === WebSocket.OPEN) {
+        this.rawSend({
+          type: 'auth',
+          payload: { token: this.token },
+          timestamp: new Date().toISOString(),
+        });
+      }
       return;
     }
 
@@ -42,19 +62,26 @@ class WebSocketClient {
       ws.onopen = () => {
         this.isConnected = true;
         this.reconnectAttempts = 0;
-        this.notifyConnection(true);
         this.startHeartbeat();
-        this.flushQueue();
 
-        // Send auth packet
+        // Send auth packet immediately; business queue is flushed upon receiving auth_ack
         if (this.token) {
-          this.send('auth', { token: this.token });
+          this.rawSend({
+            type: 'auth',
+            payload: { token: this.token },
+            timestamp: new Date().toISOString(),
+          });
         }
       };
 
       ws.onmessage = (event) => {
         try {
           const packet: WsEventPacket = JSON.parse(event.data);
+          if (packet.type === 'auth_ack') {
+            this.isAuthenticated = true;
+            this.notifyConnection(true);
+            this.flushQueue();
+          }
           this.emit(packet.type, packet.payload);
         } catch (err) {
           console.error('Failed to parse WS packet:', err);
@@ -66,7 +93,6 @@ class WebSocketClient {
       };
 
       ws.onerror = () => {
-        // Fall back to simulation if real backend WS is unreachable
         this.handleDisconnect();
       };
     } catch {
@@ -76,6 +102,7 @@ class WebSocketClient {
 
   private handleDisconnect() {
     this.isConnected = false;
+    this.isAuthenticated = false;
     this.stopHeartbeat();
     this.notifyConnection(false);
 
@@ -113,7 +140,8 @@ class WebSocketClient {
   }
 
   private rawSend(packet: WsEventPacket) {
-    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+    const isControlPacket = packet.type === 'auth' || packet.type === 'ping' || packet.type === 'pong';
+    if (this.socket && this.socket.readyState === WebSocket.OPEN && (isControlPacket || this.isAuthenticated)) {
       this.socket.send(JSON.stringify(packet));
     } else {
       this.messageQueue.push(packet);
@@ -168,15 +196,28 @@ class WebSocketClient {
       this.reconnectTimeout = null;
     }
     if (this.socket) {
-      this.socket.close();
+      try {
+        this.socket.close();
+      } catch {}
       this.socket = null;
     }
+    this.token = null;
     this.isConnected = false;
+    this.isAuthenticated = false;
+    this.messageQueue = [];
     this.notifyConnection(false);
   }
 
   getIsConnected() {
     return this.isConnected;
+  }
+
+  getIsAuthenticated() {
+    return this.isAuthenticated;
+  }
+
+  isReady() {
+    return this.isConnected && this.isAuthenticated && this.socket?.readyState === WebSocket.OPEN;
   }
 }
 

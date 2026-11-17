@@ -50,7 +50,7 @@ int main() {
     std::string corsOrigin = config.server.cors_allowed_origins;
 
     // --- РЕГИСТРАЦИЯ ВСЕХ HTTP МАРШРУТОВ ЧЕРЕЗ РОУТЕР ---
-    transport::http::HttpRouter::registerRoutes(app, authService, chatService, userRepo);
+    transport::http::HttpRouter::registerRoutes(app, authService, chatService, userRepo, &wsManager);
 
     // --- РЕГИСТРАЦИЯ WEBSOCKET МАРШРУТОВ ЧЕРЕЗ РОУТЕР ---
     transport::ws::WsRouter::registerRoutes(app, wsManager, wsHandler);

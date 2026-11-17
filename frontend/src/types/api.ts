@@ -27,6 +27,7 @@ export type WsEventType =
   | 'message'
   | 'message_ack'
   | 'read'
+  | 'chat.created'
   | 'chat.read'
   | 'chat.read_ack'
   | 'chat.message_read'

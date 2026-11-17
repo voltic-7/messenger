@@ -391,8 +391,14 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
 
       // Update last message in chat list and unread count
-      setChats((prev) =>
-        prev.map((c) => {
+      setChats((prev) => {
+        const chatExists = prev.some((c) => c.id === incoming.chatId);
+        if (!chatExists) {
+          refreshChats();
+          return prev;
+        }
+
+        return prev.map((c) => {
           if (c.id === incoming.chatId) {
             return {
               ...c,
@@ -401,8 +407,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             };
           }
           return c;
-        })
-      );
+        });
+      });
 
       if (!isOutgoing && isCurrentChat) {
         playNotificationSound();
@@ -413,6 +419,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const unsubMsg = wsClient.on<Message>('message', handleIncomingMessage);
     const unsubNewMsg = wsClient.on<Message>('chat.new_message' as any, handleIncomingMessage);
+
+    const handleChatCreated = (createdChat: any) => {
+      if (!createdChat || !createdChat.id) return;
+      refreshChats();
+    };
+    const unsubChatCreated = wsClient.on('chat.created' as any, handleChatCreated);
 
     const handleMessageAck = (ack: any) => {
       if (!ack || !ack.chatId) return;
@@ -477,15 +489,22 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const unsubRead1 = wsClient.on('chat.message_read' as any, handleReadReceipt);
     const unsubRead2 = wsClient.on('read', handleReadReceipt);
 
+    const handleWsError = (errPayload: any) => {
+      console.warn('[WebSocket Error]:', errPayload);
+    };
+    const unsubErr = wsClient.on('error', handleWsError);
+
     return () => {
       unsubMsg();
       unsubNewMsg();
+      unsubChatCreated();
       unsubAck1();
       unsubAck2();
       unsubRead1();
       unsubRead2();
+      unsubErr();
     };
-  }, [user, activeChatId, decryptMessageContent]);
+  }, [user, activeChatId, decryptMessageContent, refreshChats]);
 
   // ==================== SEND & RETRY MESSAGE ====================
 
@@ -532,33 +551,63 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      // 3. Send through WebSocket
-      wsClient.send('message', {
-        chatId: activeChatId,
-        content: networkPayload,
-        clientMsgId,
-      });
+      // 3. Send through WebSocket if ready, otherwise fallback to API
+      if (wsClient.isReady()) {
+        wsClient.send('message', {
+          chatId: activeChatId,
+          content: networkPayload,
+          clientMsgId,
+        });
 
-      // 4. Persist to API
-      try {
-        const persisted = await api.sendMessage(activeChatId, networkPayload);
-        setMessagesMap((prev) => ({
-          ...prev,
-          [activeChatId]: (prev[activeChatId] || []).map((m) =>
-            m.id === clientMsgId
-              ? { ...m, id: persisted.id || m.id, status: 'sent' }
-              : m
-          ),
-        }));
-      } catch (err) {
-        console.error('Failed to persist message via API:', err);
-        // Mark optimistic message as failed
-        setMessagesMap((prev) => ({
-          ...prev,
-          [activeChatId]: (prev[activeChatId] || []).map((m) =>
-            m.id === clientMsgId ? { ...m, status: 'failed' } : m
-          ),
-        }));
+        // Safety timeout: if ACK not received within 4s, fallback to HTTP API
+        window.setTimeout(() => {
+          setMessagesMap((prev) => {
+            const list = prev[activeChatId] || [];
+            const pending = list.find((m) => m.id === clientMsgId && m.status === 'sending');
+            if (!pending) return prev;
+
+            api.sendMessage(activeChatId, networkPayload)
+              .then((persisted) => {
+                setMessagesMap((p) => ({
+                  ...p,
+                  [activeChatId]: (p[activeChatId] || []).map((m) =>
+                    m.id === clientMsgId ? { ...m, id: persisted.id || m.id, status: 'sent' } : m
+                  ),
+                }));
+              })
+              .catch((err) => {
+                console.error('WebSocket ACK timeout and HTTP fallback failed:', err);
+                setMessagesMap((p) => ({
+                  ...p,
+                  [activeChatId]: (p[activeChatId] || []).map((m) =>
+                    m.id === clientMsgId ? { ...m, status: 'failed' } : m
+                  ),
+                }));
+              });
+
+            return prev;
+          });
+        }, 4000);
+      } else {
+        try {
+          const persisted = await api.sendMessage(activeChatId, networkPayload);
+          setMessagesMap((prev) => ({
+            ...prev,
+            [activeChatId]: (prev[activeChatId] || []).map((m) =>
+              m.id === clientMsgId
+                ? { ...m, id: persisted.id || m.id, status: 'sent' }
+                : m
+            ),
+          }));
+        } catch (err) {
+          console.error('Failed to send message via API fallback:', err);
+          setMessagesMap((prev) => ({
+            ...prev,
+            [activeChatId]: (prev[activeChatId] || []).map((m) =>
+              m.id === clientMsgId ? { ...m, status: 'failed' } : m
+            ),
+          }));
+        }
       }
     },
     [activeChatId, user, chats, encryptMessageContent]
@@ -593,30 +642,61 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      // Send via WebSocket
-      wsClient.send('message', {
-        chatId: activeChatId,
-        content: networkPayload,
-        clientMsgId: messageId,
-      });
+      // Send via WebSocket if ready, otherwise fallback to API
+      if (wsClient.isReady()) {
+        wsClient.send('message', {
+          chatId: activeChatId,
+          content: networkPayload,
+          clientMsgId: messageId,
+        });
 
-      // Send via API
-      try {
-        const persisted = await api.sendMessage(activeChatId, networkPayload);
-        setMessagesMap((prev) => ({
-          ...prev,
-          [activeChatId]: (prev[activeChatId] || []).map((m) =>
-            m.id === messageId ? { ...m, id: persisted.id || m.id, status: 'sent' } : m
-          ),
-        }));
-      } catch (err) {
-        console.error('Retry failed:', err);
-        setMessagesMap((prev) => ({
-          ...prev,
-          [activeChatId]: (prev[activeChatId] || []).map((m) =>
-            m.id === messageId ? { ...m, status: 'failed' } : m
-          ),
-        }));
+        // Safety timeout on retry
+        window.setTimeout(() => {
+          setMessagesMap((prev) => {
+            const list = prev[activeChatId] || [];
+            const pending = list.find((m) => m.id === messageId && m.status === 'sending');
+            if (!pending) return prev;
+
+            api.sendMessage(activeChatId, networkPayload)
+              .then((persisted) => {
+                setMessagesMap((p) => ({
+                  ...p,
+                  [activeChatId]: (p[activeChatId] || []).map((m) =>
+                    m.id === messageId ? { ...m, id: persisted.id || m.id, status: 'sent' } : m
+                  ),
+                }));
+              })
+              .catch((err) => {
+                console.error('Retry ACK timeout fallback failed:', err);
+                setMessagesMap((p) => ({
+                  ...p,
+                  [activeChatId]: (p[activeChatId] || []).map((m) =>
+                    m.id === messageId ? { ...m, status: 'failed' } : m
+                  ),
+                }));
+              });
+
+            return prev;
+          });
+        }, 4000);
+      } else {
+        try {
+          const persisted = await api.sendMessage(activeChatId, networkPayload);
+          setMessagesMap((prev) => ({
+            ...prev,
+            [activeChatId]: (prev[activeChatId] || []).map((m) =>
+              m.id === messageId ? { ...m, id: persisted.id || m.id, status: 'sent' } : m
+            ),
+          }));
+        } catch (err) {
+          console.error('Failed to retry message via API fallback:', err);
+          setMessagesMap((prev) => ({
+            ...prev,
+            [activeChatId]: (prev[activeChatId] || []).map((m) =>
+              m.id === messageId ? { ...m, status: 'failed' } : m
+            ),
+          }));
+        }
       }
     },
     [activeChatId, user, messagesMap, chats, encryptMessageContent]

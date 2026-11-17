@@ -1,11 +1,24 @@
 #include "ws_message_handler.h"
 #include <nlohmann/json.hpp>
+#include <chrono>
+#include <iomanip>
+#include <sstream>
 #include "logger/logger.h"
 #include "security/crypto/crypto_service.h"
 
 using json = nlohmann::json;
 
 namespace transport::ws {
+
+    namespace {
+        std::string currentUtcIsoTimestamp() {
+            auto now = std::chrono::system_clock::now();
+            auto in_time_t = std::chrono::system_clock::to_time_t(now);
+            std::stringstream ss;
+            ss << std::put_time(std::gmtime(&in_time_t), "%Y-%m-%dT%H:%M:%SZ");
+            return ss.str();
+        }
+    }
 
     WsMessageHandler::WsMessageHandler(WsConnectionManager& connectionManager,
                                        database::MessageRepository& messageRepo,
@@ -141,6 +154,7 @@ namespace transport::ws {
                 std::string savedMsgId = messageRepo_.saveMessage(effectiveSenderId, chatId, text);
 
                 // Формируем пакет для получателя(ей)
+                std::string createdAt = currentUtcIsoTimestamp();
                 json outgoingJson;
                 outgoingJson["type"] = (type == "chat.send_message") ? "chat.new_message" : "message";
                 outgoingJson["payload"] = {
@@ -151,7 +165,9 @@ namespace transport::ws {
                     {"senderId", effectiveSenderId},
                     {"from_user_id", effectiveSenderId},
                     {"content", text},
-                    {"isRead", false}
+                    {"isRead", false},
+                    {"createdAt", createdAt},
+                    {"created_at", createdAt}
                 };
 
                 // Доставка получателю: либо точечно по recipientId, либо всем участникам чата

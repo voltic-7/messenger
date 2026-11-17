@@ -123,6 +123,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(res.user);
       setToken(res.token);
       localStorage.setItem('messenger_current_user', JSON.stringify(res.user));
+      wsClient.disconnect();
       wsClient.connect(res.token);
     } finally {
       setIsLoading(false);
@@ -158,6 +159,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSessionAesKey(newAes);
       setSessionAesBase64(base64Aes);
 
+      wsClient.disconnect();
       wsClient.connect(res.token);
     } finally {
       setIsLoading(false);

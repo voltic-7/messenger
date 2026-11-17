@@ -4,10 +4,14 @@ namespace transport::ws {
 
     void WsConnectionManager::addConnection(const std::string& userId, crow::websocket::connection* conn) {
         std::lock_guard<std::mutex> lock(mutex_);
-        connections_[userId] = conn;
         if (conn != nullptr) {
+            auto it = connToUser_.find(conn);
+            if (it != connToUser_.end() && it->second != userId) {
+                connections_.erase(it->second);
+            }
             connToUser_[conn] = userId;
         }
+        connections_[userId] = conn;
     }
 
     void WsConnectionManager::removeConnection(const std::string& userId) {

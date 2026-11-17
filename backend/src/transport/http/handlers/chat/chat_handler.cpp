@@ -1,7 +1,11 @@
 #include "chat_handler.h"
 #include <nlohmann/json.hpp>
+#include <chrono>
+#include <iomanip>
+#include <sstream>
 #include "logger/logger.h"
 #include "security/crypto/crypto_service.h"
+#include "../../../ws/hub/ws_connection_manager.h"
 
 using json = nlohmann::json;
 
@@ -16,9 +20,19 @@ namespace transport::http {
             }
             return "";
         }
+
+        std::string currentUtcIsoTimestamp() {
+            auto now = std::chrono::system_clock::now();
+            auto in_time_t = std::chrono::system_clock::to_time_t(now);
+            std::stringstream ss;
+            ss << std::put_time(std::gmtime(&in_time_t), "%Y-%m-%dT%H:%M:%SZ");
+            return ss.str();
+        }
     }
 
-    void ChatHandler::registerRoutes(crow::SimpleApp& app, service::ChatService& chatService) {
+    void ChatHandler::registerRoutes(crow::SimpleApp& app,
+                                   service::ChatService& chatService,
+                                   transport::ws::WsConnectionManager* wsManager) {
 
         // 1. Получение списка чатов текущего пользователя: GET /api/chats
         CROW_ROUTE(app, "/api/chats")
@@ -83,7 +97,7 @@ namespace transport::http {
 
         // 2. Создание нового чата: POST /api/chats
         CROW_ROUTE(app, "/api/chats")
-            .methods(crow::HTTPMethod::POST)([&chatService](const crow::request& req) {
+            .methods(crow::HTTPMethod::POST)([&chatService, wsManager](const crow::request& req) {
                 try {
                     auto body = json::parse(req.body);
                     std::string currentUserId = getUserIdFromAuthHeader(req);
@@ -147,6 +161,18 @@ namespace transport::http {
                                 res["createdAt"] = c.createdAt;
                                 res["created_at"] = c.createdAt;
                                 break;
+                            }
+                        }
+                    }
+
+                    if (wsManager) {
+                        json chatNotice;
+                        chatNotice["type"] = "chat.created";
+                        chatNotice["payload"] = res;
+                        std::string noticePayload = chatNotice.dump();
+                        for (const auto& memberId : userIds) {
+                            if (memberId != currentUserId) {
+                                wsManager->sendToUser(memberId, noticePayload);
                             }
                         }
                     }
@@ -242,7 +268,7 @@ namespace transport::http {
 
         // 4. Отправка сообщения по HTTP: POST /api/chats/<string>/messages
         CROW_ROUTE(app, "/api/chats/<string>/messages")
-            .methods(crow::HTTPMethod::POST)([&chatService](const crow::request& req, const std::string& chatId) {
+            .methods(crow::HTTPMethod::POST)([&chatService, wsManager](const crow::request& req, const std::string& chatId) {
                 try {
                     std::string currentUserId = getUserIdFromAuthHeader(req);
                     if (currentUserId.empty()) {
@@ -263,6 +289,7 @@ namespace transport::http {
                     std::string content = body.value("content", body.value("encryptedContent", ""));
 
                     std::string msgId = chatService.saveMessage(currentUserId, chatId, content);
+                    std::string createdAt = currentUtcIsoTimestamp();
 
                     json res;
                     res["id"] = msgId;
@@ -270,6 +297,32 @@ namespace transport::http {
                     res["senderId"] = currentUserId;
                     res["content"] = content;
                     res["status"] = "sent";
+                    res["createdAt"] = createdAt;
+                    res["created_at"] = createdAt;
+
+                    if (wsManager) {
+                        auto memberIds = chatService.getChatMemberIds(chatId);
+                        json outgoingWs;
+                        outgoingWs["type"] = "message";
+                        outgoingWs["payload"] = {
+                            {"id", msgId},
+                            {"message_id", msgId},
+                            {"chatId", chatId},
+                            {"chat_id", chatId},
+                            {"senderId", currentUserId},
+                            {"from_user_id", currentUserId},
+                            {"content", content},
+                            {"isRead", false},
+                            {"createdAt", createdAt},
+                            {"created_at", createdAt}
+                        };
+                        std::string wsPayload = outgoingWs.dump();
+                        for (const auto& memberId : memberIds) {
+                            if (memberId != currentUserId) {
+                                wsManager->sendToUser(memberId, wsPayload);
+                            }
+                        }
+                    }
 
                     crow::response response(crow::status::CREATED, res.dump());
                     response.add_header("Content-Type", "application/json");
