@@ -23,7 +23,6 @@ interface ChatContextType {
   setSearchQuery: (query: string) => void;
   filteredChats: Chat[];
   selectChat: (chatId: string | null) => void;
-  openSavedMessages: () => void;
   sendMessage: (content: string) => Promise<void>;
   retryMessage: (messageId: string) => Promise<void>;
   createDirectChat: (user: User) => Promise<Chat>;
@@ -72,10 +71,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const encryptMessageContent = useCallback(
     async (plaintext: string, targetChat: Chat): Promise<string> => {
       try {
-        const isSaved = targetChat.id === 'saved-messages' || targetChat.isSavedMessages;
-
         // 1. Direct 1-on-1 Chat Hybrid Encryption
-        if (!targetChat.isGroup && !isSaved) {
+        if (!targetChat.isGroup) {
           const members = targetChat.members || [];
           const otherMember = members.find((m) => m.id !== user?.id) || members[0];
           let recipientPubKeyPem = otherMember?.publicKey || null;
@@ -111,7 +108,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         }
 
-        if (targetChat.isGroup && !isSaved) {
+        if (targetChat.isGroup) {
           const ephemeralAes = await CryptoService.generateAesKey();
           const aesSerialized = await CryptoService.encryptAesGcm(
             ephemeralAes,
@@ -236,35 +233,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [user?.id, keysData?.privateKeyPem, sessionAesKey]
   );
 
-  // ==================== CHAT INITIALIZATION & HELPERS ====================
-
-  const ensureSavedMessagesChat = useCallback((currentUser: User, chatList: Chat[]): Chat[] => {
-    if (chatList.some((c) => c.id === 'saved-messages' || c.isSavedMessages)) {
-      return chatList;
-    }
-    const savedChat: Chat = {
-      id: 'saved-messages',
-      isGroup: false,
-      name: 'Избранное',
-      isSavedMessages: true,
-      createdAt: new Date().toISOString(),
-      members: [currentUser],
-      unreadCount: 0,
-      lastMessage: {
-        id: 'm-saved-init',
-        chatId: 'saved-messages',
-        senderId: currentUser.id,
-        senderUsername: currentUser.username,
-        content: 'Сохранённые сообщения, важные ссылки и заметки 📌',
-        createdAt: new Date().toISOString(),
-        isRead: true,
-        status: 'read',
-        isOutgoing: true,
-      },
-    };
-    return [savedChat, ...chatList];
-  }, []);
-
   // Load chats on authentication with decrypted lastMessage previews
   const refreshChats = useCallback(async () => {
     if (!user) return;
@@ -286,14 +254,14 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return c;
         })
       );
-      setChats(ensureSavedMessagesChat(user, decryptedChats));
+      setChats(decryptedChats);
     } catch (err) {
       console.error('Failed to load chats:', err);
-      setChats(ensureSavedMessagesChat(user, []));
+      setChats([]);
     } finally {
       setIsLoadingChats(false);
     }
-  }, [user, decryptMessageContent, ensureSavedMessagesChat]);
+  }, [user, decryptMessageContent]);
 
   useEffect(() => {
     if (user) {
@@ -779,14 +747,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setActiveChatId(chatId);
   }, []);
 
-  const openSavedMessages = useCallback(() => {
-    setActiveChatId('saved-messages');
-  }, []);
-
   // Filter chats by search query and hide empty direct chats until first message
   const filteredChats = useMemo(() => {
     const visibleChats = chats.filter((c) => {
-      if (c.id === 'saved-messages' || c.isSavedMessages) return true;
       if (c.isGroup) return true;
       if (c.id === activeChatId) return true;
       return Boolean(c.lastMessage && c.lastMessage.content);
@@ -826,7 +789,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setSearchQuery,
         filteredChats,
         selectChat,
-        openSavedMessages,
         sendMessage,
         retryMessage,
         createDirectChat,

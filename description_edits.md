@@ -33,6 +33,7 @@
    - [5.8. WebSocket Session & Delivery: Устранение устаревшей сессии сокета и 4-секундный тайм-аут с fallback на HTTP](#58-websocket-session--delivery-устранение-устаревшей-сессии-сокета-и-4-секундный-тайм-аут-с-fallback-на-http)
    - [5.9. Chat Visibility & Deduplication: Сокрытие диалога до отправки первого сообщения](#59-chat-visibility--deduplication-сокрытие-диалога-до-отправки-первого-сообщения)
    - [5.10. Group Chats & Mock Data Cleanup: Реальные участники групп и удаление моковых данных](#510-group-chats--mock-data-cleanup-реальные-участники-групп-и-удаление-моковых-данных)
+   - [5.11. Removal of "Избранное" (Saved Messages): Полное удаление синтетического диалога «Избранное»](#511-removal-of-избранное-saved-messages-полное-удаление-синтетического-диалога-избранное)
 6. [Сводная таблица всех измененных файлов](#сводная-таблица-всех-измененных-файлов)
 7. [Инструкции по сборке и запуску тестов](#инструкции-по-сборке-и-запуску-тестов)
 
@@ -525,6 +526,34 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
   4. В `api/openapi/openapi.yaml`:
      - Очищены примеры данных: `example: alex_sec` заменено на `example: username`.
 
+### 5.11. Removal of "Избранное" (Saved Messages): Полное удаление синтетического диалога «Избранное»
+- **Цель:** Исключить синтетический диалог «Избранное» (`saved-messages`) из всех слоев клиентского приложения (боковое меню, список чатов, контекст состояния, окно диалога и типы данных).
+- **Затронутые файлы:**
+  - `frontend/src/types/chat.ts`
+  - `frontend/src/contexts/ChatContext.tsx`
+  - `frontend/src/components/layout/Sidebar.tsx`
+  - `frontend/src/components/chat/ChatListItem.tsx`
+  - `frontend/src/components/ChatWindow.tsx`
+- **Реализация:**
+  1. В `frontend/src/types/chat.ts`:
+     - Удалено опциональное поле `isSavedMessages?: boolean` из интерфейса `Chat`.
+  2. В `frontend/src/contexts/ChatContext.tsx`:
+     - Удален метод `openSavedMessages: () => void` из интерфейса `ChatContextType` и контекста.
+     - Полностью удалена вспомогательная функция `ensureSavedMessagesChat`.
+     - В `refreshChats` список чатов `setChats(decryptedChats)` устанавливается напрямую из бэкенда без инъекции фиктивного элемента «Избранное».
+     - В `filteredChats` удалена проверка `c.id === 'saved-messages' || c.isSavedMessages`.
+     - В `encryptMessageContent` удалена ветка шифрования для «Избранного», логика строго разграничена на личные и групповые чаты.
+  3. В `frontend/src/components/layout/Sidebar.tsx`:
+     - Удалена кнопка «Избранное» из выпадающего бокового меню (drawer).
+     - Удалены неиспользуемые импорты `useChat` и иконка `Bookmark`.
+  4. В `frontend/src/components/chat/ChatListItem.tsx`:
+     - Удален расчет флага `isSavedMessages` и кастомный синий аватар с иконкой закладки `Bookmark`.
+     - Логика заголовка и аватара унифицирована под личные диалоги и группы.
+  5. В `frontend/src/components/ChatWindow.tsx`:
+     - Удалены проверки `isSavedMessages` в заголовке, подзаголовке и аватаре окна чата.
+     - Удалена заглушка «Сохраняйте сюда важные сообщения, заметки и ссылки 📌», заменена на стандартное состояние «Сообщений пока нет. Начните беседу!».
+     - Удален импорт иконки `Bookmark`.
+
 ## 6. Сводная таблица всех измененных файлов
 
 | Файл | Компонент | Фаза | Тип изменения | Описание |
@@ -553,6 +582,7 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
 | `backend/tests/crypto/test_crypto.cpp` | Backend / Tests | Фаза 1 | Новый | Модульные тесты PBKDF2, JWT HS256, защиты от подделки и истечения срока токена. |
 | `frontend/src/security/crypto/crypto.ts` | Frontend / Crypto | Фаза 3 | Модификация | Методы `deriveKeyFromPassword` (PBKDF2), `encryptPrivateKey` и `decryptPrivateKey` (AES-GCM). |
 | `frontend/src/types/user.ts` | Frontend / Types | Фаза 3 | Модификация | Добавлено опциональное поле `encryptedPrivateKey?: string` в интерфейс `User`. |
+| `frontend/src/types/chat.ts` | Frontend / Types | Фаза 5 | Модификация | Удаление синтетического свойства `isSavedMessages` из интерфейса `Chat`. |
 | `frontend/src/types/api.ts` | Frontend / Types | Фазы 3, 4 | Модификация | Поле `encryptedPrivateKey`, сокет-типы `chat.created`, `chat.read`, `chat.message_read` и др. |
 | `frontend/src/types/message.ts` | Frontend / Types | Фаза 1 | Модификация | Добавлено поле `recipientKeys?: Record<string, string>` в `EncryptedPayload`. |
 | `frontend/src/services/api.ts` | Frontend / API | Фазы 2, 3, 4 | Модификация | Поддержка `encryptedPrivateKey`, пагинация, метод `markChatAsRead`, полное удаление mock-режима. |
@@ -560,9 +590,10 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
 | `frontend/src/components/auth/RegisterForm.tsx` | Frontend / UI | Фазы 4, 5 | Модификация | Локализация ошибок (409) и удаление моковых плейсхолдеров. |
 | `frontend/src/services/websocket.ts` | Frontend / WS | Фазы 4, 5 | Модификация | Auth Gate (`auth_ack`), буферизация очереди, переподключение при смене токена, метод `isReady()`. |
 | `frontend/src/contexts/AuthContext.tsx` | Frontend / Context | Фазы 3, 5 | Модификация | Шифрование ключа при регистрации, восстановление при логине, явный `wsClient.disconnect()` при смене пользователя. |
-| `frontend/src/contexts/ChatContext.tsx` | Frontend / Context | Фазы 1, 3, 4, 5 | Модификация | Envelope E2EE, 4с ACK safety timeout, авто-синхронизация `refreshChats`, сокрытие пустых диалогов в `filteredChats`. |
-| `frontend/src/components/chat/ChatListItem.tsx` | Frontend / UI | Фаза 4 | Модификация | Защищенный доступ `chat.members || []` при поиске собеседника. |
-| `frontend/src/components/ChatWindow.tsx` | Frontend / UI | Фазы 4, 5 | Модификация | Защищенный доступ к `members`, отображение списка участников группы в настройках чата. |
+| `frontend/src/contexts/ChatContext.tsx` | Frontend / Context | Фазы 1, 3, 4, 5 | Модификация | Envelope E2EE, 4с ACK safety timeout, авто-синхронизация `refreshChats`, удаление синтетического «Избранного». |
+| `frontend/src/components/layout/Sidebar.tsx` | Frontend / UI | Фаза 5 | Модификация | Удаление пункта меню «Избранное», иконки `Bookmark` и неиспользуемого `useChat`. |
+| `frontend/src/components/chat/ChatListItem.tsx` | Frontend / UI | Фазы 4, 5 | Модификация | Защищенный доступ `chat.members || []`, удаление синтетического аватара и логики «Избранное». |
+| `frontend/src/components/ChatWindow.tsx` | Frontend / UI | Фазы 4, 5 | Модификация | Защищенный доступ к `members`, список участников группы, удаление заглушек и логики «Избранное». |
 | `frontend/src/components/ErrorBoundary.tsx` | Frontend / UI | Фаза 4 | Новый | Telegram-styled перехватчик фатальных ошибок React-дерева с кнопкой восстановления. |
 | `frontend/src/App.tsx` | Frontend / Core | Фаза 4 | Модификация | Подключение `ErrorBoundary` на верхнем уровне приложения. |
 | `frontend/src/components/chat/MessageBubble.tsx` | Frontend / UI | Фаза 3 | Модификация | Отображение двух зеленых галочек (`CheckCheck`) для прочитанных сообщений. |
@@ -572,7 +603,7 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
 | `docker-compose.yml` | DevOps / Docker | Фазы 2, 4 | Модификация | Проброс порта `443` для фронтенда, директива `env_file` и переменная `CORS_ALLOWED_ORIGINS` для бэкенда. |
 | `scripts/generate_certs.sh` | DevOps / Scripts | Фаза 2 | Новый | Bash-скрипт выпуска SSL-сертификата под пользовательский домен/IP. |
 | `scripts/generate_certs.ps1` | DevOps / Scripts | Фаза 2 | Новый | PowerShell-скрипт выпуска SSL-сертификата под пользовательский домен/IP. |
-| `description_edits.md` | Root / Docs | Фазы 1, 2, 3, 4 | Модификация | Полный журнал изменений архитектуры и кодовой базы проекта. |
+| `description_edits.md` | Root / Docs | Фазы 1, 2, 3, 4, 5 | Модификация | Полный журнал изменений архитектуры и кодовой базы проекта. |
 
 ---
 

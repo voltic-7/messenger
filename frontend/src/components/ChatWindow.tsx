@@ -12,7 +12,6 @@ import {
   Settings,
   X,
   Send,
-  Bookmark,
 } from 'lucide-react';
 import { Modal } from './ui/Modal';
 import { Button } from './ui/Button';
@@ -67,12 +66,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
   }
 
   // Chat display details
-  const isSavedMessages = activeChat.isSavedMessages || activeChat.id === 'saved-messages';
   const members = activeChat.members || [];
   const otherMember = members.find((m) => m.id !== user?.id) || members[0];
-  const displayName = isSavedMessages
-    ? 'Избранное'
-    : activeChat.isGroup
+  const displayName = activeChat.isGroup
     ? activeChat.name || 'Групповой чат'
     : otherMember?.username || activeChat.name || 'Чат';
   const avatarColors = getAvatarColors(displayName);
@@ -108,17 +104,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
           >
             {/* Round Avatar */}
             <div className="relative shrink-0">
-              {isSavedMessages ? (
-                <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#3390ec] to-[#2470be] flex items-center justify-center text-white shadow-md">
-                  <Bookmark className="w-5 h-5 fill-white/25 stroke-[2.2]" />
-                </div>
-              ) : (
-                <div
-                  className={`w-10 h-10 rounded-full bg-gradient-to-br ${avatarColors.from} ${avatarColors.to} flex items-center justify-center text-white font-semibold text-sm shadow-sm group-hover:opacity-90 transition-opacity`}
-                >
-                  {activeChat.isGroup ? <Users className="w-5 h-5" /> : getInitials(displayName)}
-                </div>
-              )}
+              <div
+                className={`w-10 h-10 rounded-full bg-gradient-to-br ${avatarColors.from} ${avatarColors.to} flex items-center justify-center text-white font-semibold text-sm shadow-sm group-hover:opacity-90 transition-opacity`}
+              >
+                {activeChat.isGroup ? <Users className="w-5 h-5" /> : getInitials(displayName)}
+              </div>
             </div>
 
             {/* Chat Title & Subtitle */}
@@ -127,9 +117,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
                 <span>{displayName}</span>
               </h3>
               <p className="text-[12px] truncate leading-tight">
-                {isSavedMessages ? (
-                  <span className="text-[#3390ec]">сохранённые сообщения</span>
-                ) : activeChat.isGroup ? (
+                {activeChat.isGroup ? (
                   <span className="text-[#708499]">{(activeChat.members || []).length} участников</span>
                 ) : (
                   <span className="text-[#708499]">@{otherMember?.username || 'user'}</span>
@@ -257,9 +245,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
             ))
           ) : (
             <div className="text-center py-12 text-[#708499] text-sm">
-              {isSavedMessages
-                ? 'Сохраняйте сюда важные сообщения, заметки и ссылки 📌'
-                : 'Сообщений пока нет. Начните беседу!'}
+              Сообщений пока нет. Начните беседу!
             </div>
           )}
 
