@@ -72,6 +72,14 @@ function enrichMessage(
     rawMsg.isOutgoing
   );
 
+  const isRead = isOutgoing
+    ? Boolean(rawMsg.isRead || rawMsg.is_read)
+    : Boolean(isCurrentChat || rawMsg.isRead || rawMsg.is_read);
+
+  const status = isRead
+    ? 'read'
+    : (isOutgoing ? (rawMsg.status || 'delivered') : 'delivered');
+
   return {
     ...rawMsg,
     id: rawMsg.id || rawMsg.message_id || `msg-${Date.now()}`,
@@ -82,10 +90,8 @@ function enrichMessage(
     encryptedContent: rawContent,
     createdAt: rawMsg.createdAt || rawMsg.created_at || new Date().toISOString(),
     isOutgoing,
-    isRead: isCurrentChat || Boolean(rawMsg.isRead || rawMsg.is_read),
-    status: (isCurrentChat || rawMsg.isRead || rawMsg.is_read)
-      ? 'read'
-      : (isOutgoing ? (rawMsg.status || 'sent') : 'delivered'),
+    isRead,
+    status,
   };
 }
 
@@ -329,6 +335,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsLoadingMessages(true);
       try {
         const rawMsgs = await api.getMessages(activeChatId);
+        const hasUnread = rawMsgs.some((m) => {
+          const sId = m.senderId || (m as any).sender_id || (m as any).from_user_id;
+          const isOut = Boolean((user.id && sId === user.id) || m.isOutgoing);
+          return !isOut && !m.isRead && !(m as any).is_read;
+        });
+
         const currentChat = chats.find((c) => c.id === activeChatId) || activeChat;
         const processed = await Promise.all(
           rawMsgs.map(async (m) => {
@@ -369,7 +381,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           );
 
           // Mark incoming unread messages as read
-          const hasUnread = processed.some((m) => !m.isOutgoing && !m.isRead);
           if (hasUnread) {
             wsClient.send('chat.read', { chatId: activeChatId, chat_id: activeChatId });
             api.markChatAsRead(activeChatId).catch(() => {});
@@ -549,7 +560,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return {
           ...prev,
           [chatId]: list.map((m) => {
-            if (!messageId || m.id === messageId || m.isOutgoing) {
+            if (m.isOutgoing && (!messageId || m.id === messageId)) {
               return { ...m, isRead: true, status: 'read' };
             }
             return m;
@@ -560,14 +571,16 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setChats((prev) =>
         prev.map((c) => {
           if (c.id === chatId && c.lastMessage && c.lastMessage.isOutgoing) {
-            return {
-              ...c,
-              lastMessage: {
-                ...c.lastMessage,
-                isRead: true,
-                status: 'read',
-              },
-            };
+            if (!messageId || c.lastMessage.id === messageId) {
+              return {
+                ...c,
+                lastMessage: {
+                  ...c.lastMessage,
+                  isRead: true,
+                  status: 'read',
+                },
+              };
+            }
           }
           return c;
         })

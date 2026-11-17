@@ -362,7 +362,7 @@ namespace transport::http {
 
         // 5. Отметка сообщений прочитанными: POST /api/chats/<string>/read
         CROW_ROUTE(app, "/api/chats/<string>/read")
-            .methods(crow::HTTPMethod::POST)([&chatService](const crow::request& req, const std::string& chatId) {
+            .methods(crow::HTTPMethod::POST)([&chatService, wsManager](const crow::request& req, const std::string& chatId) {
                 try {
                     std::string currentUserId = getUserIdFromAuthHeader(req);
                     if (currentUserId.empty()) {
@@ -388,6 +388,26 @@ namespace transport::http {
                     }
 
                     auto readPairs = chatService.markMessagesAsRead(chatId, currentUserId, messageId);
+
+                    if (wsManager && !readPairs.empty()) {
+                        for (const auto& pair : readPairs) {
+                            const std::string& readMsgId = pair.first;
+                            const std::string& originalSenderId = pair.second;
+                            if (!originalSenderId.empty()) {
+                                json readNotice;
+                                readNotice["type"] = "chat.message_read";
+                                readNotice["payload"] = {
+                                    {"chatId", chatId},
+                                    {"chat_id", chatId},
+                                    {"messageId", readMsgId},
+                                    {"message_id", readMsgId},
+                                    {"readerId", currentUserId},
+                                    {"reader_id", currentUserId}
+                                };
+                                wsManager->sendToUser(originalSenderId, readNotice.dump());
+                            }
+                        }
+                    }
 
                     json res;
                     res["success"] = true;

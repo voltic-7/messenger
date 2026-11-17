@@ -106,7 +106,7 @@ namespace database {
                     res = txn.exec_params(
                         "UPDATE messages SET is_read = TRUE "
                         "WHERE chat_id = $1::uuid AND id = $2::uuid AND is_read = FALSE "
-                        "RETURNING id::text, COALESCE(sender_id::text, '');",
+                        "RETURNING id::text, COALESCE(sender_id::text, '') AS sender_id;",
                         chatId, messageId
                     );
                 } else {
@@ -114,7 +114,7 @@ namespace database {
                         "UPDATE messages SET is_read = TRUE "
                         "WHERE chat_id = $1::uuid AND id = $2::uuid AND is_read = FALSE "
                         "  AND (sender_id != $3::uuid OR sender_id IS NULL) "
-                        "RETURNING id::text, COALESCE(sender_id::text, '');",
+                        "RETURNING id::text, COALESCE(sender_id::text, '') AS sender_id;",
                         chatId, messageId, readerUserId
                     );
                 }
@@ -123,7 +123,7 @@ namespace database {
                     res = txn.exec_params(
                         "UPDATE messages SET is_read = TRUE "
                         "WHERE chat_id = $1::uuid AND is_read = FALSE "
-                        "RETURNING id::text, COALESCE(sender_id::text, '');",
+                        "RETURNING id::text, COALESCE(sender_id::text, '') AS sender_id;",
                         chatId
                     );
                 } else {
@@ -131,7 +131,7 @@ namespace database {
                         "UPDATE messages SET is_read = TRUE "
                         "WHERE chat_id = $1::uuid AND is_read = FALSE "
                         "  AND (sender_id != $2::uuid OR sender_id IS NULL) "
-                        "RETURNING id::text, COALESCE(sender_id::text, '');",
+                        "RETURNING id::text, COALESCE(sender_id::text, '') AS sender_id;",
                         chatId, readerUserId
                     );
                 }
