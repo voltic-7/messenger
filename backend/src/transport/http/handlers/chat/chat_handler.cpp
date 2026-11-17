@@ -165,7 +165,7 @@ namespace transport::http {
                         }
                     }
 
-                    if (wsManager) {
+                    if (wsManager && isGroup) {
                         json chatNotice;
                         chatNotice["type"] = "chat.created";
                         chatNotice["payload"] = res;

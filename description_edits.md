@@ -31,6 +31,7 @@
    - [5.6. UI/UX & Robustness: Устранение вылета в фиолетовый экран при создании чата](#56-uiux--robustness-устранение-вылета-в-фиолетовый-экран-при-создании-чата)
    - [5.7. Realtime & WebSocket: Устранение задержки первых сообщений, дублирования в БД и оповещение о создании диалога](#57-realtime--websocket-устранение-задержки-первых-сообщений-дублирования-в-бд-и-оповещение-о-создании-диалога)
    - [5.8. WebSocket Session & Delivery: Устранение устаревшей сессии сокета и 4-секундный тайм-аут с fallback на HTTP](#58-websocket-session--delivery-устранение-устаревшей-сессии-сокета-и-4-секундный-тайм-аут-с-fallback-на-http)
+   - [5.9. Chat Visibility & Deduplication: Сокрытие диалога до отправки первого сообщения](#59-chat-visibility--deduplication-сокрытие-диалога-до-отправки-первого-сообщения)
 6. [Сводная таблица всех измененных файлов](#сводная-таблица-всех-измененных-файлов)
 7. [Инструкции по сборке и запуску тестов](#инструкции-по-сборке-и-запуску-тестов)
 
@@ -484,6 +485,21 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
      - При получении события `chat.created` или входящего сообщения от нового диалога вызывается `refreshChats()` с полной расшифровкой E2EE и сохранением диалога «Избранное».
 ---
 
+### 5.9. Chat Visibility & Deduplication: Сокрытие диалога до отправки первого сообщения
+- **Цель:** Исключить отображение пустого диалога у получателя и в общем списке чатов до тех пор, пока в диалог не отправлено хотя бы одно сообщение (поведение в стиле Telegram), а также предотвратить создание дублирующих строк личных чатов в PostgreSQL.
+- **Затронутые файлы:**
+  - `backend/src/repository/chat/chat_repository.cpp`
+  - `backend/src/transport/http/handlers/chat/chat_handler.cpp`
+  - `frontend/src/contexts/ChatContext.tsx`
+- **Реализация:**
+  1. В `backend/src/repository/chat/chat_repository.cpp`:
+     - В методе `createChat`: перед вставкой новой строки в `chats` для личного диалога (`!isGroup && userIds.size() == 2`) выполняется поиск существующего диалога между этими двумя пользователями. Если диалог уже существует, возвращается его `id`, предотвращая дублирование в БД.
+     - В методе `getUserChats`: в SQL-запрос выборки чатов добавлено условие `AND (c.is_group = TRUE OR EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.id))`, благодаря чему личные диалоги без сообщений не возвращаются клиенту при загрузке или обновлении страницы.
+  2. В `backend/src/transport/http/handlers/chat/chat_handler.cpp`:
+     - В обработчике `POST /api/chats` рассылка WebSocket-события `chat.created` ограничена только групповыми чатами (`if (wsManager && isGroup)`). Для личных диалогов собеседник получит чат вместе с первым входящим сообщением (`chat.new_message`).
+  3. В `frontend/src/contexts/ChatContext.tsx`:
+     - В мемоизированном селекторе `filteredChats` добавлена фильтрация: отображаются системный диалог «Избранное», групповые чаты, текущий активный диалог (`activeChatId === c.id`, пока отправитель набирает текст), а все прочие личные диалоги отображаются только при наличии `c.lastMessage?.content`. При переходе отправителя в другой чат без отправки сообщения пустой диалог автоматически скрывается из боковой панели.
+
 ## 6. Сводная таблица всех измененных файлов
 
 | Файл | Компонент | Фаза | Тип изменения | Описание |
@@ -498,10 +514,10 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
 | `backend/src/repository/message/message_repository.h`, `.cpp` | Backend / Repo | Фазы 2, 3 | Модификация | Поле `isRead`, выборка `is_read` и атомарный метод `markMessagesAsRead`. |
 | `backend/src/service/chat/chat_service.h`, `.cpp` | Backend / Service | Фазы 1, 2, 3 | Модификация | Добавлен `isUserInChat`, пагинация `beforeTimestamp` и метод `markMessagesAsRead`. |
 | `backend/src/transport/http/router/http_router.h`, `.cpp` | Backend / HTTP | Фаза 4 | Модификация | Передача `WsConnectionManager` в HTTP-роутер и регистрацию чат-обработчиков. |
-| `backend/src/transport/http/handlers/chat/chat_handler.h`, `.cpp` | Backend / HTTP | Фазы 1, 2, 3, 4 | Модификация | Проверка прав (401/403), пагинация, выдача `isRead`, рассылка `chat.created` и WebSocket-бродкаст в `POST /messages`. |
+| `backend/src/transport/http/handlers/chat/chat_handler.h`, `.cpp` | Backend / HTTP | Фазы 1, 2, 3, 4, 5 | Модификация | Ограничение рассылки `chat.created` только группами, пагинация, WebSocket-бродкаст в `POST /messages`. |
 | `backend/src/transport/ws/handlers/ws_message_handler.cpp` | Backend / WS | Фазы 1, 3, 4 | Модификация | Проверка прав, обновление `is_read` в БД, рассылка `chat.message_read`, генерация ISO `createdAt`. |
 | `backend/src/transport/ws/hub/ws_connection_manager.cpp` | Backend / WS | Фаза 5 | Модификация | Очистка устаревших связок пользователь-сокет при повторной авторизации с того же соединения. |
-| `backend/src/repository/chat/chat_repository.h`, `.cpp` | Backend / Repo | Фаза 2 | Модификация | Подключение к пулу соединений `ConnectionPool`. |
+| `backend/src/repository/chat/chat_repository.h`, `.cpp` | Backend / Repo | Фазы 2, 5 | Модификация | Подключение к `ConnectionPool`, дедупликация direct-чатов, фильтрация пустых диалогов в `getUserChats`. |
 | `backend/src/repository/connection_pool.h`, `.cpp` | Backend / Repo | Фаза 2 | Новый | Потокобезопасный пул соединений PostgreSQL с RAII-дескрипторами `ConnectionHandle`. |
 | `backend/src/main.cpp` | Backend / Main | Фазы 2, 4 | Модификация | Подключение `ConnectionPool`, healthcheck БД, конфигурируемый CORS, передача `wsManager` в `HttpRouter`. |
 | `backend/src/config/config.h`, `.cpp` | Backend / Config | Фаза 4 | Модификация | Поддержка переменной `CORS_ALLOWED_ORIGINS` и оптимизация логирования при наличии системных переменных. |
@@ -519,7 +535,7 @@ SELECT ... FROM messages WHERE chat_id = $1 ORDER BY created_at ASC LIMIT $2;
 | `frontend/src/components/auth/RegisterForm.tsx` | Frontend / UI | Фаза 4 | Модификация | Локализация ошибок (409) на русский язык. |
 | `frontend/src/services/websocket.ts` | Frontend / WS | Фазы 4, 5 | Модификация | Auth Gate (`auth_ack`), буферизация очереди, переподключение при смене токена, метод `isReady()`. |
 | `frontend/src/contexts/AuthContext.tsx` | Frontend / Context | Фазы 3, 5 | Модификация | Шифрование ключа при регистрации, восстановление при логине, явный `wsClient.disconnect()` при смене пользователя. |
-| `frontend/src/contexts/ChatContext.tsx` | Frontend / Context | Фазы 1, 3, 4, 5 | Модификация | Envelope E2EE, 4с ACK safety timeout с HTTP fallback, авто-синхронизация `refreshChats` при новых чатах. |
+| `frontend/src/contexts/ChatContext.tsx` | Frontend / Context | Фазы 1, 3, 4, 5 | Модификация | Envelope E2EE, 4с ACK safety timeout, авто-синхронизация `refreshChats`, сокрытие пустых диалогов в `filteredChats`. |
 | `frontend/src/components/chat/ChatListItem.tsx` | Frontend / UI | Фаза 4 | Модификация | Защищенный доступ `chat.members || []` при поиске собеседника. |
 | `frontend/src/components/ChatWindow.tsx` | Frontend / UI | Фаза 4 | Модификация | Защищенный доступ `activeChat.members || []` для предотвращения размонтирования компонента. |
 | `frontend/src/components/ErrorBoundary.tsx` | Frontend / UI | Фаза 4 | Новый | Telegram-styled перехватчик фатальных ошибок React-дерева с кнопкой восстановления. |

@@ -783,11 +783,18 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setActiveChatId('saved-messages');
   }, []);
 
-  // Filter chats by search query
+  // Filter chats by search query and hide empty direct chats until first message
   const filteredChats = useMemo(() => {
-    if (!searchQuery.trim()) return chats;
+    const visibleChats = chats.filter((c) => {
+      if (c.id === 'saved-messages' || c.isSavedMessages) return true;
+      if (c.isGroup) return true;
+      if (c.id === activeChatId) return true;
+      return Boolean(c.lastMessage && c.lastMessage.content);
+    });
+
+    if (!searchQuery.trim()) return visibleChats;
     const q = searchQuery.toLowerCase().trim();
-    return chats.filter((c) => {
+    return visibleChats.filter((c) => {
       const chatName = c.isGroup
         ? c.name?.toLowerCase() || ''
         : (c.members || []).find((m) => m.id !== user?.id)?.username?.toLowerCase() || '';
@@ -796,7 +803,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         (c.lastMessage?.content && c.lastMessage.content.toLowerCase().includes(q))
       );
     });
-  }, [chats, searchQuery, user?.id]);
+  }, [chats, searchQuery, user?.id, activeChatId]);
 
   const activeChat = useMemo(() => {
     return chats.find((c) => c.id === activeChatId) || null;

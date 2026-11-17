@@ -16,6 +16,22 @@ namespace database {
             pqxx::work txn(*connHandle);
 
             bool isGroupActual = isGroup || (userIds.size() > 2);
+
+            if (!isGroupActual && userIds.size() == 2) {
+                auto existingChatRows = txn.exec_params(
+                    "SELECT c.id::text FROM chats c "
+                    "JOIN chat_members cm1 ON c.id = cm1.chat_id AND cm1.user_id = $1::uuid "
+                    "JOIN chat_members cm2 ON c.id = cm2.chat_id AND cm2.user_id = $2::uuid "
+                    "WHERE c.is_group = FALSE LIMIT 1;",
+                    userIds[0], userIds[1]
+                );
+                if (!existingChatRows.empty()) {
+                    std::string existingId = existingChatRows[0]["id"].as<std::string>();
+                    LOG_INFO("[DB] Найден существующий личный диалог: {}", existingId);
+                    return existingId;
+                }
+            }
+
             pqxx::result res;
             if (name.empty()) {
                 res = txn.exec_params(
@@ -82,6 +98,7 @@ namespace database {
                 "FROM chats c "
                 "JOIN chat_members cm ON c.id = cm.chat_id "
                 "WHERE cm.user_id::text = $1 "
+                "  AND (c.is_group = TRUE OR EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.id)) "
                 "ORDER BY c.created_at DESC;";
 
             auto chatRows = txn.exec_params(chatQuery, userId);
