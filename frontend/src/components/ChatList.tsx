@@ -81,12 +81,19 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
   };
 
   const loadGroupUsers = async (query: string = '') => {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setAvailableGroupUsers([]);
+      setIsLoadingGroupUsers(false);
+      return;
+    }
     setIsLoadingGroupUsers(true);
     try {
-      const users = await api.searchUsers(query);
+      const users = await api.searchUsers(trimmed);
       setAvailableGroupUsers(users.filter((u) => u.id !== user?.id));
     } catch (err) {
       console.error('Failed to search users for group:', err);
+      setAvailableGroupUsers([]);
     } finally {
       setIsLoadingGroupUsers(false);
     }
@@ -98,7 +105,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
     setGroupName('');
     setGroupUserSearchQuery('');
     setSelectedGroupUsers([]);
-    loadGroupUsers('');
+    setAvailableGroupUsers([]);
   };
 
   const toggleGroupUserSelection = (targetUser: User) => {
@@ -367,49 +374,51 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
               </div>
             </div>
 
-            <div className="space-y-1 max-h-48 overflow-y-auto">
-              {isLoadingGroupUsers ? (
-                <div className="text-center py-6 text-xs text-[#708499]">Поиск пользователей...</div>
-              ) : availableGroupUsers.length > 0 ? (
-                availableGroupUsers.map((u) => {
-                  const isChecked = selectedGroupUsers.some((sel) => sel.id === u.id);
-                  const colors = getAvatarColors(u.username);
-                  return (
-                    <div
-                      key={u.id}
-                      onClick={() => toggleGroupUserSelection(u)}
-                      className={`flex items-center justify-between p-2.5 rounded-xl cursor-pointer transition-all border ${
-                        isChecked
-                          ? 'bg-[#202b36] border-[#3390ec]/40'
-                          : 'hover:bg-[#202b36]/60 border-transparent'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div
-                          className={`w-9 h-9 rounded-full bg-gradient-to-br ${colors.from} ${colors.to} flex items-center justify-center text-white text-[12px] font-semibold shrink-0 shadow-xs`}
-                        >
-                          {getInitials(u.username)}
-                        </div>
-                        <p className="text-sm text-[#f5f5f5] font-medium truncate">@{u.username}</p>
-                      </div>
+            {groupUserSearchQuery.trim() && (
+              <div className="space-y-1 max-h-48 overflow-y-auto">
+                {isLoadingGroupUsers ? (
+                  <div className="text-center py-6 text-xs text-[#708499]">Поиск пользователей...</div>
+                ) : availableGroupUsers.length > 0 ? (
+                  availableGroupUsers.map((u) => {
+                    const isChecked = selectedGroupUsers.some((sel) => sel.id === u.id);
+                    const colors = getAvatarColors(u.username);
+                    return (
                       <div
-                        className={`w-5 h-5 rounded-md flex items-center justify-center transition-all shrink-0 ${
+                        key={u.id}
+                        onClick={() => toggleGroupUserSelection(u)}
+                        className={`flex items-center justify-between p-2.5 rounded-xl cursor-pointer transition-all border ${
                           isChecked
-                            ? 'bg-[#3390ec] text-white shadow-sm ring-2 ring-[#3390ec]/30'
-                            : 'border border-[#455768] bg-[#17212b]'
+                            ? 'bg-[#202b36] border-[#3390ec]/40'
+                            : 'hover:bg-[#202b36]/60 border-transparent'
                         }`}
                       >
-                        {isChecked && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div
+                            className={`w-9 h-9 rounded-full bg-gradient-to-br ${colors.from} ${colors.to} flex items-center justify-center text-white text-[12px] font-semibold shrink-0 shadow-xs`}
+                          >
+                            {getInitials(u.username)}
+                          </div>
+                          <p className="text-sm text-[#f5f5f5] font-medium truncate">@{u.username}</p>
+                        </div>
+                        <div
+                          className={`w-5 h-5 rounded-md flex items-center justify-center transition-all shrink-0 ${
+                            isChecked
+                              ? 'bg-[#3390ec] text-white shadow-sm ring-2 ring-[#3390ec]/30'
+                              : 'border border-[#455768] bg-[#17212b]'
+                          }`}
+                        >
+                          {isChecked && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })
-              ) : (
-                <div className="text-center py-6 text-xs text-[#708499]">
-                  {groupUserSearchQuery ? 'Пользователи не найдены' : 'Нет доступных пользователей'}
-                </div>
-              )}
-            </div>
+                    );
+                  })
+                ) : (
+                  <div className="text-center py-6 text-xs text-[#708499]">
+                    Пользователи не найдены
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </Modal>
       )}
