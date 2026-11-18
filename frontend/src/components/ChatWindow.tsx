@@ -401,19 +401,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
               <div className="p-3.5 bg-[#242f3d] rounded-xl border border-[#101921] space-y-2.5">
                 <div className="flex items-center justify-between">
                   <p className="text-sm font-medium text-[#f5f5f5]">Участники группы</p>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-[#708499]">
-                      {members.length} {members.length === 1 ? 'участник' : members.length < 5 ? 'участника' : 'участников'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleOpenAddMembers}
-                      className="px-2 py-0.5 rounded-md bg-[#3390ec]/20 hover:bg-[#3390ec]/30 text-[#3390ec] text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer"
-                    >
-                      <UserPlus className="w-3.5 h-3.5" />
-                      <span>Добавить</span>
-                    </button>
-                  </div>
+                  <span className="text-[11px] text-[#708499]">
+                    {members.length} {members.length === 1 ? 'участник' : members.length < 5 ? 'участника' : 'участников'}
+                  </span>
                 </div>
                 <div className="space-y-1.5 max-h-48 overflow-y-auto">
                   {members.map((m) => {
