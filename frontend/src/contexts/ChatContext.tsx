@@ -1080,8 +1080,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const filteredChats = useMemo(() => {
     const visibleChats = chats.filter((c) => {
       if (c.isGroup) return true;
-      if (c.id === activeChatId) return true;
-      return Boolean(c.lastMessage && c.lastMessage.content);
+      return Boolean(c.lastMessage && (c.lastMessage.content || c.lastMessage.encryptedContent));
     });
 
     if (!searchQuery.trim()) return visibleChats;
@@ -1095,7 +1094,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         (c.lastMessage?.content && c.lastMessage.content.toLowerCase().includes(q))
       );
     });
-  }, [chats, searchQuery, user?.id, activeChatId]);
+  }, [chats, searchQuery, user?.id]);
 
   const activeChat = useMemo(() => {
     return chats.find((c) => c.id === activeChatId) || null;
