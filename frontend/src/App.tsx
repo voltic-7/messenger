@@ -6,9 +6,9 @@ import { MainLayout } from './components/layout/MainLayout';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
 const MessengerContent: React.FC = () => {
-  const { user, isLoading } = useAuth();
+  const { user, isInitializing } = useAuth();
 
-  if (isLoading) {
+  if (isInitializing) {
     return (
       <div className="h-screen w-screen flex flex-col items-center justify-center bg-[#0e1621] text-white select-none">
         <div className="w-16 h-16 rounded-full bg-[#3390ec] flex items-center justify-center text-white mb-4 shadow-lg shadow-[#3390ec]/30 animate-pulse">

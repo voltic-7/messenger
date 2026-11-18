@@ -50,12 +50,17 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess, onSwitchT
       onSuccess?.();
     } catch (err: unknown) {
       let errorMsg = err instanceof Error ? err.message : 'Ошибка при регистрации';
-      if (errorMsg === 'Username already exists or database error') {
-        errorMsg = 'Пользователь с таким именем уже существует';
+      if (
+        errorMsg === 'Username already exists' ||
+        errorMsg === 'Username already exists or database error'
+      ) {
+        setErrors({ username: 'Логин уже занят' });
       } else if (errorMsg === 'Invalid RSA public key') {
         errorMsg = 'Некорректный RSA публичный ключ';
+        setErrors({ general: errorMsg });
+      } else {
+        setErrors({ general: errorMsg });
       }
-      setErrors({ general: errorMsg });
     }
   };
 

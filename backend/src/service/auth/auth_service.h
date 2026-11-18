@@ -14,6 +14,12 @@ namespace service {
         std::string encryptedPrivateKey;
     };
 
+    struct LoginResult {
+        bool success{false};
+        std::string error;
+        std::optional<AuthResult> data;
+    };
+
     class AuthService {
     private:
         database::UserRepository& userRepo_;
@@ -22,7 +28,7 @@ namespace service {
         explicit AuthService(database::UserRepository& userRepo);
 
         std::string registerUser(const std::string& username, const std::string& password, const std::string& publicKey, const std::string& encryptedPrivateKey = "", std::string* outUserId = nullptr);
-        std::optional<AuthResult> loginUser(const std::string& username, const std::string& password);
+        LoginResult loginUser(const std::string& username, const std::string& password);
     };
 
 } // namespace service

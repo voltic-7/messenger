@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
-import { validateUsername, validatePassword } from '../../utils/validators';
 import { Lock, User as UserIcon, Eye, EyeOff } from 'lucide-react';
 
 interface LoginFormProps {
@@ -21,14 +20,16 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, onSwitchToRegis
     e.preventDefault();
     setErrors({});
 
-    const usernameValidation = validateUsername(username);
-    const passwordValidation = validatePassword(password);
+    const newErrors: { username?: string; password?: string } = {};
+    if (!username.trim()) {
+      newErrors.username = 'Имя пользователя обязательно для заполнения';
+    }
+    if (!password) {
+      newErrors.password = 'Пароль обязателен для заполнения';
+    }
 
-    if (!usernameValidation.isValid || !passwordValidation.isValid) {
-      setErrors({
-        username: usernameValidation.error,
-        password: passwordValidation.error,
-      });
+    if (newErrors.username || newErrors.password) {
+      setErrors(newErrors);
       return;
     }
 
@@ -37,10 +38,16 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, onSwitchToRegis
       onSuccess?.();
     } catch (err: unknown) {
       let errorMsg = err instanceof Error ? err.message : 'Ошибка аутентификации';
-      if (errorMsg === 'Invalid username or password') {
+      if (errorMsg === 'Invalid password') {
+        setErrors({ password: 'Неверный пароль' });
+      } else if (errorMsg === 'User not found') {
+        setErrors({ username: 'Пользователь не найден' });
+      } else if (errorMsg === 'Invalid username or password') {
         errorMsg = 'Неверное имя пользователя или пароль';
+        setErrors({ general: errorMsg });
+      } else {
+        setErrors({ general: errorMsg });
       }
-      setErrors({ general: errorMsg });
     }
   };
 

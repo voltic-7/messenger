@@ -8,26 +8,30 @@ namespace service {
         : userRepo_(userRepo) {}
 
     std::string AuthService::registerUser(const std::string& username, const std::string& password, const std::string& publicKey, const std::string& encryptedPrivateKey, std::string* outUserId) {
+        if (userRepo_.findByUsername(username).has_value()) {
+            return "Username already exists";
+        }
+
         if (!publicKey.empty() && !security::KeyManager::validateUserPublicKey(publicKey)) {
             return "Invalid RSA public key";
         }
 
         std::string passwordHash = security::CryptoService::hashPassword(password);
         if (!userRepo_.createUser(username, passwordHash, publicKey, encryptedPrivateKey, outUserId)) {
-            return "Username already exists or database error";
+            return "Failed to create user";
         }
 
         return "";
     }
 
-    std::optional<AuthResult> AuthService::loginUser(const std::string& username, const std::string& password) {
+    LoginResult AuthService::loginUser(const std::string& username, const std::string& password) {
         auto userOpt = userRepo_.findByUsername(username);
         if (!userOpt.has_value()) {
-            return std::nullopt;
+            return LoginResult{false, "User not found", std::nullopt};
         }
 
         if (!security::CryptoService::verifyPassword(password, userOpt->passwordHash)) {
-            return std::nullopt;
+            return LoginResult{false, "Invalid password", std::nullopt};
         }
 
         AuthResult result;
@@ -37,7 +41,7 @@ namespace service {
         result.publicKey = userOpt->publicKey;
         result.encryptedPrivateKey = userOpt->encryptedPrivateKey;
 
-        return result;
+        return LoginResult{true, "", result};
     }
 
 } // namespace service

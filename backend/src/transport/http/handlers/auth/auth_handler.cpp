@@ -44,23 +44,24 @@ void AuthHandler::registerRoutes(crow::SimpleApp& app, service::AuthService& aut
                 return resp;
             }
 
-            auto authResultOpt = authService.loginUser(username, password);
+            auto loginRes = authService.loginUser(username, password);
 
             json response;
             response["message"] = "User registered successfully";
-            if (authResultOpt.has_value()) {
-                response["token"] = authResultOpt->token;
+            if (loginRes.success && loginRes.data.has_value()) {
+                const auto& authData = *loginRes.data;
+                response["token"] = authData.token;
                 response["user"] = {
-                    {"id", authResultOpt->userId},
-                    {"username", authResultOpt->username},
+                    {"id", authData.userId},
+                    {"username", authData.username},
                     {"publicKey", publicKey},
-                    {"encryptedPrivateKey", authResultOpt->encryptedPrivateKey}
+                    {"encryptedPrivateKey", authData.encryptedPrivateKey}
                 };
-                response["user_id"] = authResultOpt->userId;
-                response["username"] = authResultOpt->username;
+                response["user_id"] = authData.userId;
+                response["username"] = authData.username;
                 response["serverPublicKey"] = security::KeyManager::getServerPublicKey();
-                response["encryptedPrivateKey"] = authResultOpt->encryptedPrivateKey;
-                response["encrypted_private_key"] = authResultOpt->encryptedPrivateKey;
+                response["encryptedPrivateKey"] = authData.encryptedPrivateKey;
+                response["encrypted_private_key"] = authData.encryptedPrivateKey;
             }
 
             crow::response resp(201, response.dump());
@@ -84,27 +85,31 @@ void AuthHandler::registerRoutes(crow::SimpleApp& app, service::AuthService& aut
             std::string username = body.at("username").get<std::string>();
             std::string password = body.at("password").get<std::string>();
 
-            auto authResultOpt = authService.loginUser(username, password);
-            if (!authResultOpt.has_value()) {
-                crow::response resp(401, R"({"error": "Invalid username or password"})");
+            auto loginRes = authService.loginUser(username, password);
+            if (!loginRes.success || !loginRes.data.has_value()) {
+                json errJson;
+                errJson["error"] = loginRes.error.empty() ? "Invalid username or password" : loginRes.error;
+                int statusCode = (loginRes.error == "User not found") ? 404 : 401;
+                crow::response resp(statusCode, errJson.dump());
                 resp.add_header("Content-Type", "application/json");
                 resp.add_header("Access-Control-Allow-Origin", "*");
                 return resp;
             }
 
+            const auto& authData = *loginRes.data;
             json response;
-            response["token"] = authResultOpt->token;
+            response["token"] = authData.token;
             response["user"] = {
-                {"id", authResultOpt->userId},
-                {"username", authResultOpt->username},
-                {"publicKey", authResultOpt->publicKey},
-                {"encryptedPrivateKey", authResultOpt->encryptedPrivateKey}
+                {"id", authData.userId},
+                {"username", authData.username},
+                {"publicKey", authData.publicKey},
+                {"encryptedPrivateKey", authData.encryptedPrivateKey}
             };
-            response["user_id"] = authResultOpt->userId;
-            response["username"] = authResultOpt->username;
+            response["user_id"] = authData.userId;
+            response["username"] = authData.username;
             response["serverPublicKey"] = security::KeyManager::getServerPublicKey();
-            response["encryptedPrivateKey"] = authResultOpt->encryptedPrivateKey;
-            response["encrypted_private_key"] = authResultOpt->encryptedPrivateKey;
+            response["encryptedPrivateKey"] = authData.encryptedPrivateKey;
+            response["encrypted_private_key"] = authData.encryptedPrivateKey;
 
             crow::response resp(200, response.dump());
             resp.add_header("Content-Type", "application/json");

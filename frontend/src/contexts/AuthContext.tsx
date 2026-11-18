@@ -10,6 +10,7 @@ interface AuthContextType {
   keysData: KeyPairData | null;
   sessionAesKey: CryptoKey | null;
   sessionAesBase64: string | null;
+  isInitializing: boolean;
   isLoading: boolean;
   login: (credentials: UserCredentials) => Promise<void>;
   register: (credentials: UserCredentials) => Promise<void>;
@@ -25,7 +26,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [keysData, setKeysData] = useState<KeyPairData | null>(null);
   const [sessionAesKey, setSessionAesKey] = useState<CryptoKey | null>(null);
   const [sessionAesBase64, setSessionAesBase64] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isInitializing, setIsInitializing] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
 
   const initCryptoForUser = useCallback(async (username: string) => {
     try {
@@ -81,7 +83,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
       if (isMounted) {
-        setIsLoading(false);
+        setIsInitializing(false);
       }
     }
 
@@ -189,6 +191,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         keysData,
         sessionAesKey,
         sessionAesBase64,
+        isInitializing,
         isLoading,
         login,
         register,
