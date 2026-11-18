@@ -2,6 +2,7 @@ export interface User {
   id: string;
   username: string;
   publicKey?: string;
+  encryptedPrivateKey?: string;
   createdAt?: string;
 }
 

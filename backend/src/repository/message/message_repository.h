@@ -3,7 +3,9 @@
 #include <string>
 #include <vector>
 #include <optional>
+#include <memory>
 #include <pqxx/pqxx>
+#include "../connection_pool.h"
 
 namespace database {
 
@@ -14,20 +16,38 @@ namespace database {
         std::string chatId;
         std::string content;
         std::string createdAt;
+        bool isRead{false};
+    };
+
+    struct RecipientKeyUpdate {
+        std::string messageId;
+        std::string userId;
+        std::string wrappedKey;
     };
 
     class MessageRepository {
     public:
+        explicit MessageRepository(ConnectionPool& pool);
         explicit MessageRepository(const std::string& connStr);
 
-        // Сохранить новое сообщение в базу данных (возвращает сгенерированный UUID сообщения)
+        // Save new message to database (returns generated message UUID)
         std::string saveMessage(const std::string& senderId, const std::string& chatId, const std::string& content);
 
-        // Получить историю сообщений для чата
-        std::vector<MessageModel> getMessagesForChat(const std::string& chatId, int limit = 50);
+        // Get message history for chat
+        std::vector<MessageModel> getMessagesForChat(const std::string& chatId, int limit = 50, const std::string& beforeTimestamp = "");
+
+        // Mark messages as read (returns pairs of messageId -> senderId for notification routing)
+        std::vector<std::pair<std::string, std::string>> markMessagesAsRead(
+            const std::string& chatId,
+            const std::string& readerUserId,
+            const std::string& messageId = ""
+        );
+
+        // Batch update recipientKeys for chat messages when members are added
+        int batchUpdateRecipientKeys(const std::string& chatId, const std::vector<RecipientKeyUpdate>& updates);
 
     private:
-        std::string connStr_;
+        std::shared_ptr<ConnectionPool> pool_;
     };
 
 } // namespace database

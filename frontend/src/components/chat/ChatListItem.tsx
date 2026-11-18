@@ -1,7 +1,9 @@
 import React from 'react';
 import { Chat } from '../../types';
 import { getInitials, getAvatarColors, formatMessageTime, truncate } from '../../utils/formatters';
-import { Users, Check, CheckCheck, Bookmark } from 'lucide-react';
+import { Users, Check, CheckCheck, BellOff } from 'lucide-react';
+import { useAuth } from '../../contexts/AuthContext';
+import { useChat } from '../../contexts/ChatContext';
 
 interface ChatListItemProps {
   chat: Chat;
@@ -16,57 +18,64 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
   onClick,
   currentUserId,
 }) => {
-  const isSavedMessages = chat.isSavedMessages || chat.id === 'saved-messages';
-  const otherMember = chat.members.find((m) => m.id !== currentUserId) || chat.members[0];
-  const displayName = isSavedMessages
-    ? 'Избранное'
-    : chat.isGroup
+  const { user } = useAuth();
+  const { isChatMuted } = useChat();
+  const isMuted = isChatMuted(chat.id);
+  const members = chat.members || [];
+  const otherMember = members.find((m) => m.id !== currentUserId) || members[0];
+  const displayName = chat.isGroup
     ? chat.name || 'Групповой чат'
-    : otherMember?.username || 'Чат';
+    : otherMember?.username || chat.name || 'Чат';
   const avatarColors = getAvatarColors(displayName);
 
   const lastMessage = chat.lastMessage;
-  const isLastMsgOutgoing = lastMessage?.senderId === currentUserId;
+  const isLastMsgOutgoing = Boolean(
+    (currentUserId && lastMessage?.senderId === currentUserId) ||
+    (user?.username && lastMessage?.senderUsername === user.username) ||
+    lastMessage?.isOutgoing
+  );
   const lastMessageTime = lastMessage?.createdAt ? formatMessageTime(lastMessage.createdAt) : '';
+  const effectiveSenderUsername =
+    lastMessage?.senderUsername ||
+    chat.members?.find((m) => m.id === lastMessage?.senderId)?.username;
 
   return (
     <button
       onClick={onClick}
       className={`w-full text-left px-3.5 py-2.5 rounded-xl flex items-center gap-3 transition-colors duration-100 cursor-pointer select-none group ${
         isActive
-          ? 'bg-[#2b5278] text-white'
-          : 'hover:bg-[#202b36] text-[#f5f5f5]'
+          ? 'bg-[#0066ff]/15 border-l-2 border-[#0066ff] text-white'
+          : 'hover:bg-[#131d30] text-[#f8fafc]'
       }`}
     >
-      {/* 100% Circular Telegram Avatar */}
+      {/* Avatar */}
       <div className="relative shrink-0">
-        {isSavedMessages ? (
-          <div className="w-12 h-12 rounded-full bg-gradient-to-br from-[#3390ec] to-[#2470be] flex items-center justify-center text-white shadow-md">
-            <Bookmark className="w-6 h-6 fill-white/25 stroke-[2.2]" />
-          </div>
-        ) : (
-          <div
-            className={`w-12 h-12 rounded-full bg-gradient-to-br ${avatarColors.from} ${avatarColors.to} flex items-center justify-center text-white font-semibold text-[15px] shadow-sm`}
-          >
-            {chat.isGroup ? <Users className="w-5 h-5 text-white/90" /> : getInitials(displayName)}
-          </div>
-        )}
+        <div
+          className={`w-12 h-12 rounded-full bg-gradient-to-br ${avatarColors.from} ${avatarColors.to} flex items-center justify-center text-white font-semibold text-[15px] shadow-sm`}
+        >
+          {chat.isGroup ? <Users className="w-5 h-5 text-white/90" /> : getInitials(displayName)}
+        </div>
       </div>
 
       {/* Info Container */}
       <div className="flex-1 min-w-0 flex flex-col justify-center">
         {/* Top row: Title + Time */}
         <div className="flex items-center justify-between mb-0.5">
-          <h4
-            className={`text-[15px] font-medium truncate ${
-              isActive ? 'text-white' : 'text-[#f5f5f5]'
-            }`}
-          >
-            {displayName}
-          </h4>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <h4
+              className={`text-[15px] font-medium truncate ${
+                isActive ? 'text-white' : 'text-[#f8fafc]'
+              }`}
+            >
+              {displayName}
+            </h4>
+            {isMuted && (
+              <BellOff className="w-3.5 h-3.5 text-[#94a3b8] shrink-0" />
+            )}
+          </div>
           <span
             className={`text-[12px] shrink-0 ml-2 ${
-              isActive ? 'text-white/80' : 'text-[#708499]'
+              isActive ? 'text-[#0066ff] font-medium' : 'text-[#94a3b8]'
             }`}
           >
             {lastMessageTime}
@@ -77,10 +86,10 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1 text-[13px] truncate">
             {lastMessage ? (
-              <div className="flex items-center gap-1 truncate text-[#708499]">
+              <div className="flex items-center gap-1 truncate text-[#94a3b8]">
                 {/* Outgoing checkmarks in last message preview */}
                 {isLastMsgOutgoing && (
-                  <span className="shrink-0 text-[#4fae6a]">
+                  <span className="shrink-0 text-[#10b981]">
                     {lastMessage.status === 'read' ? (
                       <CheckCheck className="w-3.5 h-3.5" />
                     ) : (
@@ -89,25 +98,27 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
                   </span>
                 )}
                 {/* Group message sender prefix */}
-                {chat.isGroup && !isLastMsgOutgoing && lastMessage.senderUsername && (
+                {chat.isGroup && !isLastMsgOutgoing && effectiveSenderUsername && (
                   <span className="text-white/90 font-medium shrink-0">
-                    {lastMessage.senderUsername}:
+                    {effectiveSenderUsername}:
                   </span>
                 )}
-                <span className={`truncate ${isActive ? 'text-white/90' : 'text-[#708499]'}`}>
-                  {truncate(lastMessage.content || '', 36)}
+                <span className={`truncate ${isActive ? 'text-white/90' : 'text-[#94a3b8]'}`}>
+                  {lastMessage.content === '[E2EE_KEY_UNAVAILABLE]' || lastMessage.content === '[Зашифрованное E2EE сообщение]'
+                    ? 'Зашифрованное сообщение'
+                    : truncate(lastMessage.content || '', 36)}
                 </span>
               </div>
             ) : (
-              <span className="text-[#708499] text-[13px] italic">Нет сообщений</span>
+              <span className="text-[#94a3b8] text-[13px] italic">Нет сообщений</span>
             )}
           </div>
 
-          {/* Telegram Unread Badge */}
+          {/* Unread Badge */}
           {!!chat.unreadCount && chat.unreadCount > 0 && (
             <span
               className={`shrink-0 min-w-5 h-5 px-1.5 text-white text-[11px] font-bold rounded-full flex items-center justify-center ${
-                isActive ? 'bg-[#3390ec]' : 'bg-[#3390ec]'
+                isMuted ? 'bg-[#475569]' : 'bg-[#0066ff]'
               }`}
             >
               {chat.unreadCount}

@@ -10,6 +10,7 @@ interface AuthContextType {
   keysData: KeyPairData | null;
   sessionAesKey: CryptoKey | null;
   sessionAesBase64: string | null;
+  isInitializing: boolean;
   isLoading: boolean;
   login: (credentials: UserCredentials) => Promise<void>;
   register: (credentials: UserCredentials) => Promise<void>;
@@ -25,9 +26,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [keysData, setKeysData] = useState<KeyPairData | null>(null);
   const [sessionAesKey, setSessionAesKey] = useState<CryptoKey | null>(null);
   const [sessionAesBase64, setSessionAesBase64] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isInitializing, setIsInitializing] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
 
-  // Initialize RSA Keypair & AES Session Key for current user
   const initCryptoForUser = useCallback(async (username: string) => {
     try {
       const storedKeys = localStorage.getItem(`messenger_keys_${username}`);
@@ -42,7 +43,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       setKeysData(userKeys);
 
-      // AES Session key
       const storedAes = sessionStorage.getItem(`messenger_session_aes_${username}`);
       if (storedAes) {
         const aes = await CryptoService.importAesKey(storedAes);
@@ -60,7 +60,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  // Restore authenticated session on mount
   useEffect(() => {
     let isMounted = true;
 
@@ -84,7 +83,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
       if (isMounted) {
-        setIsLoading(false);
+        setIsInitializing(false);
       }
     }
 
@@ -97,12 +96,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = async (credentials: UserCredentials) => {
     setIsLoading(true);
     try {
-      await initCryptoForUser(credentials.username);
       const res = await api.login(credentials);
+
+      const storedKeys = localStorage.getItem(`messenger_keys_${credentials.username}`);
+      const encKey = res.user?.encryptedPrivateKey || res.encryptedPrivateKey;
+      if (!storedKeys && encKey) {
+        try {
+          const decryptedPrivKeyPem = await CryptoService.decryptPrivateKey(encKey, credentials.password);
+          const pubKeyPem = res.user?.publicKey || '';
+          const fingerprint = pubKeyPem ? await CryptoService.computeFingerprint(pubKeyPem) : '';
+          const restoredKeys: KeyPairData = {
+            publicKeyPem: pubKeyPem,
+            privateKeyPem: decryptedPrivKeyPem,
+            keyFingerprint: fingerprint,
+          };
+          localStorage.setItem(`messenger_keys_${credentials.username}`, JSON.stringify(restoredKeys));
+          setKeysData(restoredKeys);
+        } catch (decErr) {
+          console.error('Failed to decrypt and restore private key:', decErr);
+        }
+      }
+
+      await initCryptoForUser(credentials.username);
 
       setUser(res.user);
       setToken(res.token);
       localStorage.setItem('messenger_current_user', JSON.stringify(res.user));
+      wsClient.disconnect();
       wsClient.connect(res.token);
     } finally {
       setIsLoading(false);
@@ -112,27 +132,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const register = async (credentials: UserCredentials) => {
     setIsLoading(true);
     try {
-      // Generate keys first so public key can be attached to registration
       const generated = await CryptoService.generateUserKeys();
+      const encryptedPrivateKey = await CryptoService.encryptPrivateKey(
+        generated.data.privateKeyPem,
+        credentials.password
+      );
       localStorage.setItem(`messenger_keys_${credentials.username}`, JSON.stringify(generated.data));
       setKeysData(generated.data);
 
       const res = await api.register({
         ...credentials,
         publicKey: generated.data.publicKeyPem,
+        encryptedPrivateKey,
       });
 
       setUser(res.user);
       setToken(res.token);
       localStorage.setItem('messenger_current_user', JSON.stringify(res.user));
 
-      // Init session AES key
       const newAes = await CryptoService.generateAesKey();
       const base64Aes = await CryptoService.exportAesKey(newAes);
       sessionStorage.setItem(`messenger_session_aes_${credentials.username}`, base64Aes);
       setSessionAesKey(newAes);
       setSessionAesBase64(base64Aes);
 
+      wsClient.disconnect();
       wsClient.connect(res.token);
     } finally {
       setIsLoading(false);
@@ -167,6 +191,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         keysData,
         sessionAesKey,
         sessionAesBase64,
+        isInitializing,
         isLoading,
         login,
         register,

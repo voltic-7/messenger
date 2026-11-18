@@ -1,16 +1,15 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
-import { useChat } from '../../contexts/ChatContext';
 import { ChatList } from '../ChatList';
 import { getInitials, getAvatarColors } from '../../utils/formatters';
 import {
   Key,
   LogOut,
   X,
-  Bookmark,
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
+import logoUrl from '../../assets/logo.png';
 
 interface SidebarProps {
   onChatSelected?: () => void;
@@ -18,15 +17,13 @@ interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({ onChatSelected }) => {
   const { user, logout } = useAuth();
-  const { openSavedMessages } = useChat();
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
 
   const colors = getAvatarColors(user?.username);
 
   return (
-    <aside className="w-full md:w-80 lg:w-[380px] h-full flex flex-col bg-[#17212b] border-r border-[#101921] z-20 shrink-0 select-none">
-      {/* Telegram Main Chat List Container (Handles search, tabs, chats, and FAB) */}
+    <aside className="w-full md:w-80 lg:w-[380px] h-full flex flex-col bg-[#0f172a] border-r border-[#1e293b] z-20 shrink-0 select-none">
       <div className="flex-1 overflow-hidden flex flex-col">
         <ChatList
           onChatSelected={onChatSelected}
@@ -34,21 +31,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ onChatSelected }) => {
         />
       </div>
 
-      {/* Telegram Slide-out Drawer */}
       {isDrawerOpen && (
         <div className="fixed inset-0 z-50 flex">
-          {/* Backdrop */}
           <div
             className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity"
             onClick={() => setIsDrawerOpen(false)}
           />
 
-          {/* Drawer Menu Panel */}
-          <div className="relative w-72 max-w-[80vw] h-full bg-[#17212b] border-r border-[#101921] shadow-2xl flex flex-col z-50 animate-drawer-in select-none">
-            {/* User Profile Banner (Telegram Style) */}
-            <div className="p-4 bg-[#242f3d] border-b border-[#101921] flex flex-col justify-between">
+          <div className="relative w-72 max-w-[80vw] h-full bg-[#0f172a] border-r border-[#1e293b] shadow-2xl flex flex-col z-50 animate-drawer-in select-none">
+            <div className="p-4 bg-[#17223b] border-b border-[#1e293b] flex flex-col justify-between">
               <div className="flex items-center justify-between mb-3">
-                {/* Round Avatar */}
                 <div
                   className={`w-14 h-14 rounded-full bg-gradient-to-br ${colors.from} ${colors.to} flex items-center justify-center text-white font-bold text-lg shadow-md`}
                 >
@@ -56,7 +48,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onChatSelected }) => {
                 </div>
                 <button
                   onClick={() => setIsDrawerOpen(false)}
-                  className="p-1.5 text-[#708499] hover:text-white rounded-full hover:bg-[#17212b] transition-colors cursor-pointer"
+                  className="p-1.5 text-[#94a3b8] hover:text-white rounded-full hover:bg-[#1e293b] transition-colors cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -69,52 +61,40 @@ export const Sidebar: React.FC<SidebarProps> = ({ onChatSelected }) => {
               </div>
             </div>
 
-            {/* Navigation Menu Items */}
             <div className="flex-1 py-2 overflow-y-auto space-y-0.5 text-sm">
-              <button
-                onClick={() => {
-                  setIsDrawerOpen(false);
-                  openSavedMessages();
-                  onChatSelected?.();
-                }}
-                className="w-full px-4 py-3 text-left text-[#f5f5f5] hover:bg-[#202b36] flex items-center gap-3.5 transition-colors cursor-pointer"
-              >
-                <Bookmark className="w-5 h-5 text-[#3390ec]" />
-                <span>Избранное</span>
-              </button>
-
               <button
                 onClick={() => {
                   setIsDrawerOpen(false);
                   setShowProfileModal(true);
                 }}
-                className="w-full px-4 py-3 text-left text-[#f5f5f5] hover:bg-[#202b36] flex items-center gap-3.5 transition-colors cursor-pointer"
+                className="w-full px-4 py-3 text-left text-[#f8fafc] hover:bg-[#17223b] flex items-center gap-3.5 transition-colors cursor-pointer"
               >
-                <Key className="w-5 h-5 text-[#3390ec]" />
+                <Key className="w-5 h-5 text-[#0066ff]" />
                 <span>Мой профиль</span>
               </button>
 
-              <div className="my-2 border-t border-[#101921]" />
+              <div className="my-2 border-t border-[#1e293b]" />
 
               <button
                 onClick={logout}
-                className="w-full px-4 py-3 text-left text-rose-400 hover:bg-[#202b36] flex items-center gap-3.5 transition-colors cursor-pointer"
+                className="w-full px-4 py-3 text-left text-rose-400 hover:bg-[#17223b] flex items-center gap-3.5 transition-colors cursor-pointer"
               >
                 <LogOut className="w-5 h-5 text-rose-400" />
                 <span>Выйти из аккаунта</span>
               </button>
             </div>
 
-            {/* Drawer Footer Info */}
-            <div className="p-3 border-t border-[#101921] bg-[#121921] text-[12px] text-[#708499] flex flex-col gap-0.5">
-              <span className="text-[#f5f5f5] font-medium">messenger</span>
-              <span className="text-[11px]">Версия 1.0.0</span>
+            <div className="p-3 border-t border-[#1e293b] bg-[#0b101b] text-[12px] text-[#94a3b8] flex items-center gap-2.5">
+              <img src={logoUrl} alt="Messenger" className="w-7 h-7 rounded-full object-cover shrink-0 select-none" />
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[#f8fafc] font-medium leading-none">messenger</span>
+                <span className="text-[11px] leading-none">Версия 1.0.0</span>
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* Profile Modal */}
       {showProfileModal && (
         <Modal
           isOpen={showProfileModal}

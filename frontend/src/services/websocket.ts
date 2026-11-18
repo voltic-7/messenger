@@ -1,8 +1,6 @@
 import {
-  Message,
   WsEventPacket,
   WsEventType,
-  WsMessagePayload,
 } from '../types';
 
 type EventHandler<T = unknown> = (data: T) => void;
@@ -12,13 +10,12 @@ class WebSocketClient {
   private listeners: Map<WsEventType, Set<EventHandler<any>>> = new Map();
   private connectionListeners: Set<(connected: boolean) => void> = new Set();
   private reconnectAttempts = 0;
-  private maxReconnectAttempts = 5;
   private reconnectTimeout: number | null = null;
   private pingInterval: number | null = null;
   private isConnected = false;
+  private isAuthenticated = false;
   private token: string | null = null;
   private messageQueue: WsEventPacket[] = [];
-  private isSimulatedMode = false;
 
   constructor() {
     this.listeners = new Map();
@@ -33,8 +30,27 @@ class WebSocketClient {
   }
 
   connect(token?: string) {
-    if (token) this.token = token;
+    if (token && token !== this.token) {
+      this.token = token;
+      this.isAuthenticated = false;
+      if (this.socket) {
+        try {
+          this.socket.close();
+        } catch {}
+        this.socket = null;
+      }
+    } else if (token) {
+      this.token = token;
+    }
+
     if (this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) {
+      if (!this.isAuthenticated && this.token && this.socket.readyState === WebSocket.OPEN) {
+        this.rawSend({
+          type: 'auth',
+          payload: { token: this.token },
+          timestamp: new Date().toISOString(),
+        });
+      }
       return;
     }
 
@@ -46,20 +62,26 @@ class WebSocketClient {
       ws.onopen = () => {
         this.isConnected = true;
         this.reconnectAttempts = 0;
-        this.isSimulatedMode = false;
-        this.notifyConnection(true);
         this.startHeartbeat();
-        this.flushQueue();
 
-        // Send auth packet
+        // Send auth packet immediately; business queue is flushed upon receiving auth_ack
         if (this.token) {
-          this.send('auth', { token: this.token });
+          this.rawSend({
+            type: 'auth',
+            payload: { token: this.token },
+            timestamp: new Date().toISOString(),
+          });
         }
       };
 
       ws.onmessage = (event) => {
         try {
           const packet: WsEventPacket = JSON.parse(event.data);
+          if (packet.type === 'auth_ack') {
+            this.isAuthenticated = true;
+            this.notifyConnection(true);
+            this.flushQueue();
+          }
           this.emit(packet.type, packet.payload);
         } catch (err) {
           console.error('Failed to parse WS packet:', err);
@@ -71,7 +93,6 @@ class WebSocketClient {
       };
 
       ws.onerror = () => {
-        // Fall back to simulation if real backend WS is unreachable
         this.handleDisconnect();
       };
     } catch {
@@ -81,22 +102,16 @@ class WebSocketClient {
 
   private handleDisconnect() {
     this.isConnected = false;
+    this.isAuthenticated = false;
     this.stopHeartbeat();
     this.notifyConnection(false);
 
-    if (this.reconnectAttempts < this.maxReconnectAttempts) {
-      this.reconnectAttempts++;
-      const delay = Math.min(1000 * Math.pow(2, this.reconnectAttempts), 10000);
-      if (this.reconnectTimeout) clearTimeout(this.reconnectTimeout);
-      this.reconnectTimeout = window.setTimeout(() => {
-        this.connect();
-      }, delay);
-    } else {
-      // Switch to simulated real-time mode for standalone client demo
-      this.isSimulatedMode = true;
-      this.isConnected = true;
-      this.notifyConnection(true);
-    }
+    this.reconnectAttempts++;
+    const delay = Math.min(1000 * Math.pow(2, Math.min(this.reconnectAttempts, 5)), 10000);
+    if (this.reconnectTimeout) clearTimeout(this.reconnectTimeout);
+    this.reconnectTimeout = window.setTimeout(() => {
+      this.connect();
+    }, delay);
   }
 
   private startHeartbeat() {
@@ -125,12 +140,8 @@ class WebSocketClient {
   }
 
   private rawSend(packet: WsEventPacket) {
-    if (this.isSimulatedMode) {
-      this.handleSimulatedPacket(packet);
-      return;
-    }
-
-    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+    const isControlPacket = packet.type === 'auth' || packet.type === 'ping' || packet.type === 'pong';
+    if (this.socket && this.socket.readyState === WebSocket.OPEN && (isControlPacket || this.isAuthenticated)) {
       this.socket.send(JSON.stringify(packet));
     } else {
       this.messageQueue.push(packet);
@@ -144,42 +155,6 @@ class WebSocketClient {
       timestamp: new Date().toISOString(),
     };
     this.rawSend(packet);
-  }
-
-  // Simulated Echo & Bot interaction for test mode
-  private handleSimulatedPacket(packet: WsEventPacket) {
-    if (packet.type === 'message') {
-      const msgPayload = packet.payload as WsMessagePayload;
-
-      // Echo message ack
-      setTimeout(() => {
-        this.emit('message_ack', { clientMsgId: msgPayload.clientMsgId, status: 'delivered' });
-      }, 300);
-
-      // If chatting with alex_sec or security_bot, trigger intelligent bot response
-      setTimeout(() => {
-        const botResponses = [
-          'Сообщение успешно доставлено.',
-          'Принято! Ответ получен.',
-          'Сообщение прочитано и обработано.',
-        ];
-        const text = botResponses[Math.floor(Math.random() * botResponses.length)];
-
-        const simulatedMsg: Message = {
-          id: 'mock-bot-' + Date.now(),
-          chatId: msgPayload.chatId,
-          senderId: 'u-1',
-          senderUsername: 'alex_sec',
-          content: text,
-          createdAt: new Date().toISOString(),
-          isRead: false,
-          status: 'sent',
-          isOutgoing: false,
-        };
-
-        this.emit('message', simulatedMsg);
-      }, 1000);
-    }
   }
 
   on<T = unknown>(type: WsEventType, handler: EventHandler<T>): () => void {
@@ -221,15 +196,28 @@ class WebSocketClient {
       this.reconnectTimeout = null;
     }
     if (this.socket) {
-      this.socket.close();
+      try {
+        this.socket.close();
+      } catch {}
       this.socket = null;
     }
+    this.token = null;
     this.isConnected = false;
+    this.isAuthenticated = false;
+    this.messageQueue = [];
     this.notifyConnection(false);
   }
 
   getIsConnected() {
     return this.isConnected;
+  }
+
+  getIsAuthenticated() {
+    return this.isAuthenticated;
+  }
+
+  isReady() {
+    return this.isConnected && this.isAuthenticated && this.socket?.readyState === WebSocket.OPEN;
   }
 }
 

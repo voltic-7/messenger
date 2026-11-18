@@ -58,15 +58,15 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   };
 
   return (
-    <div className="relative bg-[#17212b] border-t border-[#101921] px-3 py-2 flex flex-col select-none">
+    <div className="relative bg-[#0f172a] border-t border-[#1e293b] px-3 py-2 flex flex-col select-none">
       {/* Emoji picker popover */}
       {showEmojiPicker && (
-        <div className="absolute bottom-16 right-4 sm:right-16 p-3 bg-[#242f3d] border border-[#101921] rounded-2xl shadow-2xl flex flex-wrap gap-2 max-w-xs z-30 animate-pop-in">
+        <div className="absolute bottom-16 right-4 sm:right-16 p-3 bg-[#17223b] border border-[#1e293b] rounded-2xl shadow-2xl flex flex-wrap gap-2 max-w-xs z-30 animate-pop-in">
           {COMMON_EMOJIS.map((emoji) => (
             <button
               key={emoji}
               onClick={() => insertEmoji(emoji)}
-              className="w-9 h-9 flex items-center justify-center text-xl hover:bg-[#17212b] rounded-xl transition-transform active:scale-90 cursor-pointer"
+              className="w-9 h-9 flex items-center justify-center text-xl hover:bg-[#0f172a] rounded-xl transition-transform active:scale-90 cursor-pointer"
             >
               {emoji}
             </button>
@@ -77,7 +77,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
       {/* Input container */}
       <div className="flex items-end gap-2 max-w-5xl w-full mx-auto">
         {/* Text Input area */}
-        <div className="flex-1 min-w-0 bg-[#242f3d] rounded-2xl px-3.5 py-2 flex items-center gap-2 border border-transparent focus-within:border-[#3390ec]/50 transition-colors">
+        <div className="flex-1 min-w-0 bg-[#17223b] rounded-2xl px-3.5 py-2 flex items-center gap-2 border border-[#1e293b] focus-within:border-[#0066ff]/60 transition-colors">
           <textarea
             ref={textareaRef}
             rows={1}
@@ -86,7 +86,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
             onKeyDown={handleKeyDown}
             placeholder="Написать сообщение..."
             disabled={disabled}
-            className="flex-1 bg-transparent text-[#f5f5f5] placeholder-[#708499] text-[15px] focus:outline-none resize-none leading-relaxed max-h-36 py-0.5"
+            className="flex-1 bg-transparent text-[#f8fafc] placeholder-[#64748b] text-[15px] focus:outline-none resize-none leading-relaxed max-h-36 py-0.5"
           />
 
           {/* Emoji button */}
@@ -94,7 +94,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
             type="button"
             onClick={() => setShowEmojiPicker(!showEmojiPicker)}
             className={`p-1.5 rounded-full transition-colors shrink-0 cursor-pointer ${
-              showEmojiPicker ? 'text-[#3390ec]' : 'text-[#708499] hover:text-[#f5f5f5]'
+              showEmojiPicker ? 'text-[#0066ff]' : 'text-[#94a3b8] hover:text-[#f8fafc]'
             }`}
             title="Эмодзи"
           >
@@ -109,8 +109,8 @@ export const MessageInput: React.FC<MessageInputProps> = ({
           disabled={disabled || !text.trim()}
           className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 mb-0.5 shadow-md transition-all cursor-pointer ${
             text.trim()
-              ? 'bg-[#3390ec] hover:bg-[#2b7ec9] text-white active:scale-95'
-              : 'bg-[#242f3d] text-[#708499] opacity-60 cursor-not-allowed'
+              ? 'bg-[#0066ff] hover:bg-[#0052cc] text-white active:scale-95 shadow-[#0066ff]/20'
+              : 'bg-[#17223b] text-[#64748b] opacity-60 cursor-not-allowed border border-[#1e293b]'
           }`}
           title="Отправить сообщение"
         >

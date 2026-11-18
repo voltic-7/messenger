@@ -8,7 +8,6 @@ namespace transport::http {
 
     void UserHandler::registerRoutes(crow::SimpleApp& app, database::UserRepository& userRepo) {
 
-        // 1. Поиск пользователей: GET /api/users?query=... или ?q=...
         CROW_ROUTE(app, "/api/users")
             .methods(crow::HTTPMethod::GET)([&userRepo](const crow::request& req) {
                 try {
@@ -35,7 +34,7 @@ namespace transport::http {
                     response.add_header("Access-Control-Allow-Origin", "*");
                     return response;
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Ошибка поиска пользователей: {}", e.what());
+                    LOG_ERROR("[HTTP] Failed to search users: {}", e.what());
 
                     crow::response response(crow::status::INTERNAL_SERVER_ERROR, "{\"error\": \"Internal server error\"}");
                     response.add_header("Content-Type", "application/json");
@@ -44,7 +43,6 @@ namespace transport::http {
                 }
             });
 
-        // 2. Получение публичного ключа пользователя (из диаграммы sequence.dot: GET /api/crypto/public-key?user_id=...)
         auto publicKeyHandler = [&userRepo](const crow::request& req) {
             const char* uidParam = req.url_params.get("user_id");
             if (!uidParam) uidParam = req.url_params.get("userId");
@@ -86,7 +84,6 @@ namespace transport::http {
         CROW_ROUTE(app, "/api/crypto/public-key").methods(crow::HTTPMethod::GET)(publicKeyHandler);
         CROW_ROUTE(app, "/crypto/public-key").methods(crow::HTTPMethod::GET)(publicKeyHandler);
 
-        // 3. Получение информации о пользователе по UUID: GET /api/users/<string>
         CROW_ROUTE(app, "/api/users/<string>")
             .methods(crow::HTTPMethod::GET)([&userRepo](const std::string& userId) {
                 try {
@@ -116,7 +113,7 @@ namespace transport::http {
                     return response;
 
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Ошибка получения пользователя {}: {}", userId, e.what());
+                    LOG_ERROR("[HTTP] Failed to get user {}: {}", userId, e.what());
 
                     crow::response response(crow::status::INTERNAL_SERVER_ERROR, "{\"error\": \"Internal server error\"}");
                     response.add_header("Content-Type", "application/json");

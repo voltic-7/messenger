@@ -20,13 +20,13 @@ export const Button: React.FC<ButtonProps> = ({
 
   const variantClasses = {
     primary:
-      'bg-[#3390ec] hover:bg-[#2b7ec9] text-white shadow-md shadow-[#3390ec]/20 focus:ring-[#3390ec] active:scale-[0.98]',
+      'bg-[#0066ff] hover:bg-[#0052cc] text-white shadow-md shadow-[#0066ff]/20 focus:ring-[#0066ff] active:scale-[0.98]',
     secondary:
-      'bg-[#242f3d] hover:bg-[#202b36] text-[#f5f5f5] border border-[#101921] focus:ring-[#3390ec] active:scale-[0.98]',
+      'bg-[#17223b] hover:bg-[#1e293b] text-[#f8fafc] border border-[#1e293b] focus:ring-[#0066ff] active:scale-[0.98]',
     outline:
-      'bg-transparent hover:bg-[#202b36] text-[#f5f5f5] border border-[#242f3d] focus:ring-[#3390ec] active:scale-[0.98]',
+      'bg-transparent hover:bg-[#17223b] text-[#f8fafc] border border-[#1e293b] focus:ring-[#0066ff] active:scale-[0.98]',
     ghost:
-      'bg-transparent hover:bg-[#202b36] text-[#708499] hover:text-[#f5f5f5] focus:ring-[#3390ec]',
+      'bg-transparent hover:bg-[#17223b] text-[#94a3b8] hover:text-[#f8fafc] focus:ring-[#0066ff]',
     danger:
       'bg-rose-600 hover:bg-rose-500 text-white shadow-md shadow-rose-600/25 focus:ring-rose-500 active:scale-[0.98]',
   };

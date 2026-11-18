@@ -11,6 +11,7 @@ export interface AuthResponse {
   token: string;
   user: User;
   serverPublicKey?: string;
+  encryptedPrivateKey?: string;
 }
 
 export interface ServerKeyResponse {
@@ -21,13 +22,27 @@ export interface ServerKeyResponse {
 // WebSocket event packets
 export type WsEventType =
   | 'auth'
+  | 'auth_ack'
   | 'handshake'
   | 'message'
   | 'message_ack'
   | 'read'
+  | 'chat.created'
+  | 'chat.members_updated'
+  | 'chat.keys_synced'
+  | 'chat.read'
+  | 'chat.read_ack'
+  | 'chat.message_read'
+  | 'chat.new_message'
+  | 'chat.message_ack'
+  | 'chat.send_message'
   | 'error'
   | 'ping'
   | 'pong';
+
+export interface AddMembersPayload {
+  userIds: string[];
+}
 
 export interface WsEventPacket<T = unknown> {
   type: WsEventType;

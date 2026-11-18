@@ -40,16 +40,17 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
   const [showNewChatModal, setShowNewChatModal] = useState(false);
   const [showNewGroupModal, setShowNewGroupModal] = useState(false);
 
-  // New Chat state
   const [userSearchQuery, setUserSearchQuery] = useState('');
   const [foundUsers, setFoundUsers] = useState<User[]>([]);
   const [isSearchingUsers, setIsSearchingUsers] = useState(false);
 
-  // New Group state
   const [groupName, setGroupName] = useState('');
-  const [selectedGroupMembers, setSelectedGroupMembers] = useState<string[]>([]);
+  const [groupUserSearchQuery, setGroupUserSearchQuery] = useState('');
+  const [availableGroupUsers, setAvailableGroupUsers] = useState<User[]>([]);
+  const [isLoadingGroupUsers, setIsLoadingGroupUsers] = useState(false);
+  const [selectedGroupUsers, setSelectedGroupUsers] = useState<User[]>([]);
+  const [isCreatingGroup, setIsCreatingGroup] = useState(false);
 
-  // Search users for direct chat
   const handleUserSearch = async (query: string) => {
     setUserSearchQuery(query);
     if (!query.trim()) {
@@ -79,49 +80,89 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
     }
   };
 
-  const handleCreateGroup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!groupName.trim()) return;
+  const loadGroupUsers = async (query: string = '') => {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setAvailableGroupUsers([]);
+      setIsLoadingGroupUsers(false);
+      return;
+    }
+    setIsLoadingGroupUsers(true);
     try {
-      await createGroupChat(groupName.trim(), selectedGroupMembers);
+      const users = await api.searchUsers(trimmed);
+      setAvailableGroupUsers(users.filter((u) => u.id !== user?.id));
+    } catch (err) {
+      console.error('Failed to search users for group:', err);
+      setAvailableGroupUsers([]);
+    } finally {
+      setIsLoadingGroupUsers(false);
+    }
+  };
+
+  const handleOpenNewGroupModal = () => {
+    setShowFabMenu(false);
+    setShowNewGroupModal(true);
+    setGroupName('');
+    setGroupUserSearchQuery('');
+    setSelectedGroupUsers([]);
+    setAvailableGroupUsers([]);
+  };
+
+  const toggleGroupUserSelection = (targetUser: User) => {
+    setSelectedGroupUsers((prev) => {
+      const exists = prev.some((u) => u.id === targetUser.id);
+      if (exists) {
+        return prev.filter((u) => u.id !== targetUser.id);
+      } else {
+        return [...prev, targetUser];
+      }
+    });
+  };
+
+  const handleCreateGroup = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!groupName.trim() || isCreatingGroup) return;
+    setIsCreatingGroup(true);
+    try {
+      await createGroupChat(groupName.trim(), selectedGroupUsers.map((u) => u.id));
       setShowNewGroupModal(false);
       setGroupName('');
-      setSelectedGroupMembers([]);
+      setSelectedGroupUsers([]);
+      setGroupUserSearchQuery('');
       onChatSelected?.();
     } catch (err) {
       console.error('Failed to create group:', err);
+    } finally {
+      setIsCreatingGroup(false);
     }
   };
 
   const displayedChats = filteredChats;
 
   return (
-    <div className="flex flex-col h-full bg-[#17212b] relative select-none">
-      {/* Telegram Header: Hamburger + Pill Search */}
+    <div className="flex flex-col h-full bg-[#0f172a] relative select-none">
       <div className="p-2.5 pb-1 flex items-center gap-2">
-        {/* Hamburger Menu Button */}
         <button
           onClick={onOpenDrawer}
-          className="p-2 text-[#708499] hover:text-[#f5f5f5] hover:bg-[#202b36] rounded-full transition-colors cursor-pointer shrink-0"
+          className="p-2 text-[#94a3b8] hover:text-[#f8fafc] hover:bg-[#1e293b] rounded-full transition-colors cursor-pointer shrink-0"
           title="Меню"
         >
           <Menu className="w-5 h-5" />
         </button>
 
-        {/* Telegram Pill Search Input */}
         <div className="flex-1 relative flex items-center">
-          <Search className="w-4 h-4 text-[#708499] absolute left-3 pointer-events-none" />
+          <Search className="w-4 h-4 text-[#94a3b8] absolute left-3 pointer-events-none" />
           <input
             type="text"
             placeholder="Поиск"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full h-9 pl-9 pr-8 bg-[#242f3d] text-[14px] text-[#f5f5f5] placeholder-[#708499] rounded-full focus:outline-none focus:bg-[#121921] focus:ring-1 focus:ring-[#3390ec] transition-all"
+            className="w-full h-9 pl-9 pr-8 bg-[#17223b] text-[14px] text-[#f8fafc] placeholder-[#64748b] rounded-full focus:outline-none focus:bg-[#0b101b] focus:ring-1 focus:ring-[#0066ff] border border-[#1e293b] transition-all"
           />
           {searchQuery && (
             <button
               onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 p-1 text-[#708499] hover:text-white rounded-full cursor-pointer"
+              className="absolute right-2.5 p-1 text-[#94a3b8] hover:text-white rounded-full cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -129,11 +170,10 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
         </div>
       </div>
 
-      {/* Chat List Scrollable Area */}
       <div className="flex-1 overflow-y-auto p-1 space-y-0.5">
-        {isLoadingChats ? (
-          <div className="flex flex-col items-center justify-center h-48 text-[#708499] text-xs">
-            <div className="animate-spin w-6 h-6 border-2 border-[#3390ec] border-t-transparent rounded-full mb-2" />
+        {isLoadingChats && displayedChats.length === 0 ? (
+          <div className="flex flex-col items-center justify-center h-48 text-[#94a3b8] text-xs">
+            <div className="animate-spin w-6 h-6 border-2 border-[#0066ff] border-t-transparent rounded-full mb-2" />
             <span>Загрузка чатов...</span>
           </div>
         ) : displayedChats.length > 0 ? (
@@ -150,40 +190,35 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
             />
           ))
         ) : (
-          <div className="flex flex-col items-center justify-center h-48 p-4 text-center text-[#708499]">
+          <div className="flex flex-col items-center justify-center h-48 p-4 text-center text-[#94a3b8]">
             <MessageSquare className="w-8 h-8 mb-2 opacity-40" />
-            <p className="text-sm font-medium text-[#f5f5f5]">Чатов пока нет</p>
-            <p className="text-xs text-[#708499] mt-1">
+            <p className="text-sm font-medium text-[#f8fafc]">Чатов пока нет</p>
+            <p className="text-xs text-[#94a3b8] mt-1">
               Нажмите синюю кнопку с карандашом, чтобы начать общение.
             </p>
           </div>
         )}
       </div>
 
-      {/* Telegram Floating Action Button (FAB) */}
       <div className="absolute bottom-5 right-5 z-20">
-        {/* FAB Menu Popover */}
         {showFabMenu && (
-          <div className="absolute bottom-16 right-0 w-48 bg-[#242f3d] border border-[#101921] rounded-2xl shadow-2xl py-1.5 mb-1 z-30 animate-pop-in">
+          <div className="absolute bottom-16 right-0 w-48 bg-[#17223b] border border-[#1e293b] rounded-2xl shadow-2xl py-1.5 mb-1 z-30 animate-pop-in">
             <button
               onClick={() => {
                 setShowFabMenu(false);
                 setShowNewChatModal(true);
                 handleUserSearch('');
               }}
-              className="w-full px-3.5 py-2.5 text-left text-sm text-[#f5f5f5] hover:bg-[#17212b] flex items-center gap-2.5 transition-colors cursor-pointer"
+              className="w-full px-3.5 py-2.5 text-left text-sm text-[#f8fafc] hover:bg-[#0f172a] flex items-center gap-2.5 transition-colors cursor-pointer"
             >
-              <UserPlus className="w-4 h-4 text-[#3390ec]" />
+              <UserPlus className="w-4 h-4 text-[#0066ff]" />
               <span>Новый диалог</span>
             </button>
             <button
-              onClick={() => {
-                setShowFabMenu(false);
-                setShowNewGroupModal(true);
-              }}
-              className="w-full px-3.5 py-2.5 text-left text-sm text-[#f5f5f5] hover:bg-[#17212b] flex items-center gap-2.5 transition-colors cursor-pointer"
+              onClick={handleOpenNewGroupModal}
+              className="w-full px-3.5 py-2.5 text-left text-sm text-[#f8fafc] hover:bg-[#0f172a] flex items-center gap-2.5 transition-colors cursor-pointer"
             >
-              <Users className="w-4 h-4 text-[#4fae6a]" />
+              <Users className="w-4 h-4 text-[#10b981]" />
               <span>Создать группу</span>
             </button>
           </div>
@@ -198,7 +233,6 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
         </button>
       </div>
 
-      {/* New Direct Chat Modal */}
       {showNewChatModal && (
         <Modal
           isOpen={showNewChatModal}
@@ -208,20 +242,20 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
         >
           <div className="space-y-4">
             <div className="relative">
-              <Search className="w-4 h-4 text-[#708499] absolute left-3 top-3" />
+              <Search className="w-4 h-4 text-[#94a3b8] absolute left-3 top-3" />
               <input
                 type="text"
                 placeholder="Поиск по имени пользователя..."
                 value={userSearchQuery}
                 onChange={(e) => handleUserSearch(e.target.value)}
                 autoFocus
-                className="w-full pl-9 pr-3 py-2 bg-[#242f3d] border border-[#101921] rounded-xl text-sm text-white placeholder-[#708499] focus:outline-none focus:border-[#3390ec]"
+                className="w-full pl-9 pr-3 py-2 bg-[#17223b] border border-[#1e293b] rounded-xl text-sm text-[#f8fafc] placeholder-[#64748b] focus:outline-none focus:border-[#0066ff]"
               />
             </div>
 
             <div className="space-y-1 max-h-60 overflow-y-auto">
               {isSearchingUsers ? (
-                <div className="text-center py-4 text-xs text-[#708499]">Поиск пользователей...</div>
+                <div className="text-center py-4 text-xs text-[#94a3b8]">Поиск пользователей...</div>
               ) : foundUsers.length > 0 ? (
                 foundUsers.map((u) => {
                   const colors = getAvatarColors(u.username);
@@ -229,7 +263,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
                     <button
                       key={u.id}
                       onClick={() => handleStartDirectChat(u)}
-                      className="w-full p-2.5 rounded-xl hover:bg-[#202b36] flex items-center justify-between transition-colors text-left cursor-pointer"
+                      className="w-full p-2.5 rounded-xl hover:bg-[#1e293b] flex items-center justify-between transition-colors text-left cursor-pointer"
                     >
                       <div className="flex items-center gap-3">
                         <div
@@ -238,14 +272,14 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
                           {getInitials(u.username)}
                         </div>
                         <div>
-                          <p className="text-sm font-medium text-[#f5f5f5]">@{u.username}</p>
+                          <p className="text-sm font-medium text-[#f8fafc]">@{u.username}</p>
                         </div>
                       </div>
                     </button>
                   );
                 })
               ) : (
-                <div className="text-center py-6 text-xs text-[#708499]">
+                <div className="text-center py-6 text-xs text-[#94a3b8]">
                   {userSearchQuery ? 'Пользователь не найден' : 'Введите логин пользователя для начала диалога'}
                 </div>
               )}
@@ -254,7 +288,6 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
         </Modal>
       )}
 
-      {/* New Group Modal */}
       {showNewGroupModal && (
         <Modal
           isOpen={showNewGroupModal}
@@ -269,79 +302,123 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
               <Button
                 variant="primary"
                 onClick={handleCreateGroup}
-                disabled={!groupName.trim()}
+                disabled={!groupName.trim() || isCreatingGroup}
               >
-                Создать
+                {isCreatingGroup ? 'Создание...' : 'Создать'}
               </Button>
             </>
           }
         >
           <div className="space-y-4">
             <div>
-              <label className="text-xs font-medium text-[#708499] block mb-1">
+              <label className="text-xs font-medium text-[#94a3b8] block mb-1">
                 Название группы
               </label>
               <input
                 type="text"
-                placeholder="Например: C++ Developers"
                 value={groupName}
                 onChange={(e) => setGroupName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleCreateGroup();
+                  }
+                }}
                 autoFocus
-                className="w-full px-3 py-2 bg-[#242f3d] border border-[#101921] rounded-xl text-sm text-white placeholder-[#708499] focus:outline-none focus:border-[#3390ec]"
+                className="w-full px-3 py-2 bg-[#17223b] border border-[#1e293b] rounded-xl text-sm text-[#f8fafc] placeholder-[#64748b] focus:outline-none focus:border-[#0066ff]"
               />
             </div>
 
-            <div>
-              <label className="text-xs font-medium text-[#708499] block mb-2">
+            {selectedGroupUsers.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-[#94a3b8]">
+                    Выбрано участников: {selectedGroupUsers.length}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto py-0.5">
+                  {selectedGroupUsers.map((u) => (
+                    <span
+                      key={u.id}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0066ff]/20 text-[#0066ff] border border-[#0066ff]/30 text-xs font-medium"
+                    >
+                      <span>@{u.username}</span>
+                      <button
+                        type="button"
+                        onClick={() => toggleGroupUserSelection(u)}
+                        className="hover:text-red-300 transition-colors cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[#94a3b8] block">
                 Добавить участников:
               </label>
-              <div className="space-y-1.5 max-h-48 overflow-y-auto">
-                {['alex_sec', 'elena_crypto', 'dmitry_dev', 'anna_qa'].map((uname) => {
-                  const isChecked = selectedGroupMembers.includes(uname);
-                  const colors = getAvatarColors(uname);
-                  return (
-                    <label
-                      key={uname}
-                      className={`flex items-center justify-between p-2.5 rounded-xl cursor-pointer transition-all border ${
-                        isChecked
-                          ? 'bg-[#202b36] border-[#3390ec]/40'
-                          : 'hover:bg-[#202b36]/60 border-transparent'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div
-                          className={`w-8 h-8 rounded-full bg-gradient-to-br ${colors.from} ${colors.to} flex items-center justify-center text-white text-[11px] font-semibold shadow-xs`}
-                        >
-                          {getInitials(uname)}
-                        </div>
-                        <span className="text-sm text-[#f5f5f5] font-medium">@{uname}</span>
-                      </div>
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={() => {
-                          if (isChecked) {
-                            setSelectedGroupMembers(selectedGroupMembers.filter((m) => m !== uname));
-                          } else {
-                            setSelectedGroupMembers([...selectedGroupMembers, uname]);
-                          }
-                        }}
-                        className="sr-only"
-                      />
-                      <div
-                        className={`w-5 h-5 rounded-md flex items-center justify-center transition-all ${
-                          isChecked
-                            ? 'bg-[#3390ec] text-white shadow-sm ring-2 ring-[#3390ec]/30'
-                            : 'border border-[#455768] bg-[#17212b]'
-                        }`}
-                      >
-                        {isChecked && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
-                      </div>
-                    </label>
-                  );
-                })}
+              <div className="relative">
+                <Search className="w-4 h-4 text-[#94a3b8] absolute left-3 top-3 pointer-events-none" />
+                <input
+                  type="text"
+                  value={groupUserSearchQuery}
+                  onChange={(e) => {
+                    setGroupUserSearchQuery(e.target.value);
+                    loadGroupUsers(e.target.value);
+                  }}
+                  className="w-full pl-9 pr-3 py-2 bg-[#17223b] border border-[#1e293b] rounded-xl text-sm text-[#f8fafc] placeholder-[#64748b] focus:outline-none focus:border-[#0066ff]"
+                />
               </div>
             </div>
+
+            {groupUserSearchQuery.trim() && (
+              <div className="space-y-1 max-h-48 overflow-y-auto">
+                {isLoadingGroupUsers ? (
+                  <div className="text-center py-6 text-xs text-[#94a3b8]">Поиск пользователей...</div>
+                ) : availableGroupUsers.length > 0 ? (
+                  availableGroupUsers.map((u) => {
+                    const isChecked = selectedGroupUsers.some((sel) => sel.id === u.id);
+                    const colors = getAvatarColors(u.username);
+                    return (
+                      <div
+                        key={u.id}
+                        onClick={() => toggleGroupUserSelection(u)}
+                        className={`flex items-center justify-between p-2.5 rounded-xl cursor-pointer transition-all border ${
+                          isChecked
+                            ? 'bg-[#1e293b] border-[#0066ff]/40'
+                            : 'hover:bg-[#1e293b]/60 border-transparent'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div
+                            className={`w-9 h-9 rounded-full bg-gradient-to-br ${colors.from} ${colors.to} flex items-center justify-center text-white text-[12px] font-semibold shrink-0 shadow-xs`}
+                          >
+                            {getInitials(u.username)}
+                          </div>
+                          <p className="text-sm text-[#f8fafc] font-medium truncate">@{u.username}</p>
+                        </div>
+                        <div
+                          className={`w-5 h-5 rounded-md flex items-center justify-center transition-all shrink-0 ${
+                            isChecked
+                              ? 'bg-[#0066ff] text-white shadow-sm ring-2 ring-[#0066ff]/30'
+                              : 'border border-[#334155] bg-[#0f172a]'
+                          }`}
+                        >
+                          {isChecked && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="text-center py-6 text-xs text-[#94a3b8]">
+                    Пользователи не найдены
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </Modal>
       )}

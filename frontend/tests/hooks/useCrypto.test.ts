@@ -92,4 +92,33 @@ describe('Hybrid Crypto Service (RSA-OAEP + AES-GCM)', () => {
     const aliceDecrypted = await CryptoService.decryptAesGcm(aliceAes, JSON.stringify(parsedPayload));
     expect(aliceDecrypted).toBe(secretText);
   });
+
+  it('encrypts and decrypts private RSA key using password derivation (Zero-Knowledge Key Vault)', async () => {
+    const keyPair = await CryptoService.generateRsaKeyPair();
+    const originalPrivPem = await CryptoService.exportPrivateKeyPem(keyPair.privateKey);
+    const password = 'StrongMasterPassword123!@#';
+
+    const encryptedVaultPayload = await CryptoService.encryptPrivateKey(originalPrivPem, password);
+    expect(encryptedVaultPayload).toContain('"v":1');
+    expect(encryptedVaultPayload).toContain('"salt"');
+    expect(encryptedVaultPayload).toContain('"ciphertext"');
+
+    const decryptedPrivPem = await CryptoService.decryptPrivateKey(encryptedVaultPayload, password);
+    expect(decryptedPrivPem).toBe(originalPrivPem);
+
+    const reimportedPrivKey = await CryptoService.importPrivateKeyPem(decryptedPrivPem);
+    expect(reimportedPrivKey.algorithm.name).toBe('RSA-OAEP');
+  });
+
+  it('fails to decrypt private key with wrong password', async () => {
+    const keyPair = await CryptoService.generateRsaKeyPair();
+    const originalPrivPem = await CryptoService.exportPrivateKeyPem(keyPair.privateKey);
+    const password = 'CorrectPassword456!';
+    const wrongPassword = 'IncorrectPassword789!';
+
+    const encryptedVaultPayload = await CryptoService.encryptPrivateKey(originalPrivPem, password);
+    await expect(
+      CryptoService.decryptPrivateKey(encryptedVaultPayload, wrongPassword)
+    ).rejects.toThrow();
+  });
 });

@@ -9,6 +9,7 @@ struct ServerConfig {
     std::string host{"0.0.0.0"};
     uint16_t port{8080};
     uint16_t ws_port{8080};
+    std::string cors_allowed_origins{"*"};
 };
 
 struct DatabaseConfig {
@@ -29,13 +30,11 @@ struct SecurityConfig {
 struct AppConfig {
     std::string app_env{"development"};
     std::string log_level{"DEBUG"};
+    std::string log_format{"text"};
     ServerConfig server;
     DatabaseConfig db;
     SecurityConfig security;
 };
 
-// Функция инициализации и чтения конфигурации (из .env файла и переменных окружения)
 AppConfig& InitConfig(const std::string& env_file_path = ".env");
-
-// Получение ссылки на текущую загруженную конфигурацию
 const AppConfig& GetConfig();

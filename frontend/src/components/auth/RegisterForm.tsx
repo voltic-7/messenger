@@ -49,8 +49,18 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess, onSwitchT
       await register({ username, password });
       onSuccess?.();
     } catch (err: unknown) {
-      const errorMsg = err instanceof Error ? err.message : 'Ошибка при регистрации';
-      setErrors({ general: errorMsg });
+      let errorMsg = err instanceof Error ? err.message : 'Ошибка при регистрации';
+      if (
+        errorMsg === 'Username already exists' ||
+        errorMsg === 'Username already exists or database error'
+      ) {
+        setErrors({ username: 'Логин уже занят' });
+      } else if (errorMsg === 'Invalid RSA public key') {
+        errorMsg = 'Некорректный RSA публичный ключ';
+        setErrors({ general: errorMsg });
+      } else {
+        setErrors({ general: errorMsg });
+      }
     }
   };
 
@@ -65,7 +75,7 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess, onSwitchT
 
       <Input
         label="Имя пользователя"
-        placeholder="Придумайте логин (например, cipher_agent)"
+        placeholder="Придумайте имя пользователя"
         value={username}
         onChange={(e) => setUsername(e.target.value)}
         error={errors.username}
@@ -114,12 +124,12 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess, onSwitchT
       </div>
 
       <div className="text-center pt-2">
-        <p className="text-xs text-[#708499]">
+        <p className="text-xs text-[#94a3b8]">
           Уже есть аккаунт?{' '}
           <button
             type="button"
             onClick={onSwitchToLogin}
-            className="text-[#3390ec] hover:text-[#2b7ec9] font-medium ml-1 cursor-pointer"
+            className="text-[#0066ff] hover:text-[#0052cc] font-medium ml-1 cursor-pointer"
           >
             Войти
           </button>

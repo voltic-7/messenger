@@ -1,55 +1,86 @@
-openapi: 3.0.3
+openapi: 3.0.0
 info:
   title: Encrypted Messenger API
   description: |
-    REST API для клиент-серверного мессенджера с поддержкой сквозного / гибридного шифрования (E2EE)
-    и обмена сообщениями в реальном времени.
+    REST API и WebSocket протокол для клиент-серверного защищенного мессенджера
+    с поддержкой сквозного шифрования (E2EE: RSA-OAEP 2048 + AES-GCM 256),
+    Zero-Knowledge Key Vault, курсорной пагинации, групповых чатов,
+    динамического управления участниками и синхронизации ключей истории.
   version: 1.0.0
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
   contact:
     name: Messenger Dev Team
 
 servers:
   - url: http://localhost:8080/api
-    description: Прямой адрес C++ бэкенда
+    description: Прямой адрес C++ бэкенда (Crow HTTP)
+  - url: https://localhost/api
+    description: Через защищенный Nginx реверс-прокси (TLS 1.2/1.3)
   - url: http://localhost/api
-    description: Через Nginx реверс-прокси
+    description: Через Nginx реверс-прокси (HTTP)
+
+security:
+  - BearerAuth: []
 
 paths:
   /health:
     get:
-      summary: Проверка состояния сервиса (Healthcheck)
+      summary: Жизнеспособность сервиса
+      description: Проверка жизнеспособности сервиса и пула соединений PostgreSQL (глубокий healthcheck).
+      operationId: healthCheck
       tags:
         - System
+      security: []
       responses:
         '200':
-          description: Сервис работает нормально
+          description: Сервис работает нормально, база данных подключена
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HealthResponse'
+        '400':
+          description: Некорректный запрос
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /ws:
     get:
       summary: WebSocket подключение для обмена сообщениями в реальном времени
       description: |
-        Установление постоянного двустороннего WebSocket соединения (HTTP 101 Upgrade).
+        Установление постоянного двустороннего WebSocket-соединения (HTTP 101 Upgrade).
         
         **Формат сообщений:** JSON-пакеты структуры `WsEventPacket`.
         
         **События от клиента к серверу:**
         * `auth` (`WsAuthPayload`) — аутентификация сокета токеном (если не был передан в query параметре);
-        * `message` (`WsSendMessagePayload`) — отправка нового сообщения в чат;
-        * `read` (`WsReadPayload`) — отметка сообщения прочитанным;
-        * `ping` — поддержание соединения (heartbeat каждые 25 сек).
+        * `message` / `chat.send_message` (`WsSendMessagePayload`) — отправка нового сообщения в чат;
+        * `read` / `chat.read` (`WsReadPayload`) — отметка сообщения прочитанным;
+        * `ping` — heartbeat проверка доступности соединения (каждые 25 сек).
         
         **События от сервера к клиенту:**
-        * `message` (`Message`) — доставка входящего сообщения;
-        * `message_ack` (`WsMessageAckPayload`) — подтверждение успешного сохранения сообщения в БД;
-        * `read` (`WsReadPayload`) — оповещение о прочтении сообщения собеседником;
-        * `pong` — ответ на ping;
+        * `auth_ack` (`WsAuthAckPayload`) — подтверждение успешной аутентификации;
+        * `message` / `chat.new_message` (`Message`) — доставка входящего сообщения;
+        * `message_ack` / `chat.message_ack` (`WsMessageAckPayload`) — подтверждение сохранения сообщения в БД;
+        * `chat.created` (`Chat`) — уведомление о создании новой группы или добавлении в неё;
+        * `chat.members_updated` (`WsMembersUpdatedPayload`) — обновление состава участников группового чата;
+        * `chat.keys_synced` (`WsKeysSyncedPayload`) — уведомление о завершении синхронизации сессионных ключей истории;
+        * `read` / `chat.message_read` (`WsMessageReadPayload`) — оповещение о прочтении сообщений собеседником;
+        * `pong` — ответ на ping-запрос;
         * `error` (`WsErrorPayload`) — ошибка обработки запроса.
+      operationId: wsConnect
       tags:
         - WebSocket
+      security: []
       parameters:
         - in: query
           name: token
@@ -69,6 +100,12 @@ paths:
               schema:
                 type: string
                 example: Upgrade
+        '200':
+          description: Описание формата сообщений WebSocket для клиентов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WsEventPacket'
         '401':
           description: Ошибка аутентификации (недействительный или истекший токен)
           content:
@@ -79,9 +116,11 @@ paths:
   /crypto/server-key:
     get:
       summary: Получение публичного RSA ключа сервера
-      description: Используется клиентом для асимметричного рукопожатия и безопасной передачи AES-ключа
+      description: Используется клиентом для асимметричного рукопожатия и безопасной передачи AES-ключа сессии.
+      operationId: getServerKey
       tags:
         - Crypto
+      security: []
       responses:
         '200':
           description: Публичный ключ сервера в формате PEM
@@ -89,12 +128,96 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServerKeyResponse'
+        '400':
+          description: Некорректный запрос
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/server-key:
+    get:
+      summary: Получение публичного RSA ключа сервера (алиас)
+      description: Альтернативный маршрут для получения публичного ключа сервера в формате PEM.
+      operationId: getAuthServerKey
+      tags:
+        - Crypto
+      security: []
+      responses:
+        '200':
+          description: Публичный ключ сервера в формате PEM
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerKeyResponse'
+        '400':
+          description: Некорректный запрос
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /crypto/public-key:
+    get:
+      summary: Получение публичного RSA-ключа пользователя
+      description: Возвращает открытый ключ зарегистрированного пользователя для сквозного E2EE-шифрования сообщений.
+      operationId: getUserPublicKey
+      tags:
+        - Crypto
+      parameters:
+        - in: query
+          name: userId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Идентификатор пользователя (UUID)
+      responses:
+        '200':
+          description: Публичный ключ пользователя найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicKeyResponse'
+        '400':
+          description: Не указан параметр userId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Публичный ключ пользователя не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /auth/register:
     post:
       summary: Регистрация нового пользователя
+      description: Создает нового пользователя, сохраняет открытый RSA-ключ и резервную копию зашифрованного приватного ключа (Zero-Knowledge Key Vault).
+      operationId: registerUser
       tags:
         - Auth
+      security: []
       requestBody:
         required: true
         content:
@@ -109,7 +232,19 @@ paths:
               schema:
                 $ref: '#/components/schemas/AuthResponse'
         '400':
-          description: Некорректные данные или пользователь уже существует
+          description: Некорректные параметры регистрации (короткий пароль или невалидный логин)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Пользователь с таким именем уже существует
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Внутренняя ошибка сервера
           content:
             application/json:
               schema:
@@ -118,8 +253,11 @@ paths:
   /auth/login:
     post:
       summary: Авторизация пользователя
+      description: Аутентификация по логину и паролю. Возвращает Bearer JWT токен и зашифрованный приватный ключ для восстановления E2EE сессии.
+      operationId: loginUser
       tags:
         - Auth
+      security: []
       requestBody:
         required: true
         content:
@@ -133,21 +271,65 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Не указан логин или пароль
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           description: Неверное имя пользователя или пароль
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
+  /auth/me:
+    get:
+      summary: Получение профиля текущего пользователя
+      description: Возвращает данные текущего аутентифицированного пользователя по Bearer JWT токену.
+      operationId: getCurrentUser
+      tags:
+        - Auth
+      responses:
+        '200':
+          description: Данные профиля текущего пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentUserResponse'
+        '401':
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Пользователь не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /users:
     get:
       summary: Поиск и получение списка пользователей
+      description: Поиск зарегистрированных собеседников по имени (параметры `query` или `q`).
+      operationId: searchUsers
       tags:
         - Users
-      security:
-        - bearerAuth: []
       parameters:
         - in: query
           name: query
@@ -155,6 +337,12 @@ paths:
             type: string
           required: false
           description: Поисковый запрос по username
+        - in: query
+          name: q
+          schema:
+            type: string
+          required: false
+          description: Краткий алиас поискового запроса по username
       responses:
         '200':
           description: Список найденных пользователей
@@ -170,17 +358,64 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /users/{userId}:
+    get:
+      summary: Получение информации о пользователе по UUID
+      description: Возвращает публичную информацию о пользователе (ID, логин, открытый ключ).
+      operationId: getUserById
+      tags:
+        - Users
+      parameters:
+        - in: path
+          name: userId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Идентификатор пользователя (UUID)
+      responses:
+        '200':
+          description: Информация о пользователе найдена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Пользователь не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /chats:
     get:
       summary: Получение списка чатов текущего пользователя
+      description: Возвращает все активные личные диалоги и групповые чаты пользователя с последним сообщением и списком участников.
+      operationId: getUserChats
       tags:
         - Chats
-      security:
-        - bearerAuth: []
       responses:
         '200':
-          description: Список активных диалогов и групповых чатов
+          description: Список чатов пользователя
           content:
             application/json:
               schema:
@@ -193,13 +428,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
     post:
       summary: Создание нового чата (личного или группового)
+      description: Создает личный диалог с собеседником либо групповой чат с опциональным указанием участников.
+      operationId: createChat
       tags:
         - Chats
-      security:
-        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -225,274 +466,783 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
+  /chats/{chat_id}/members:
+    post:
+      summary: Добавление участников в существующую группу
+      description: Добавляет одного или нескольких пользователей в состав группы и рассылает реалтайм WebSocket-оповещения.
+      operationId: addChatMembers
+      tags:
+        - Chats
+      parameters:
+        - in: path
+          name: chat_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Идентификатор группового чата
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddMembersRequest'
+      responses:
+        '200':
+          description: Участники успешно добавлены
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Chat'
+        '400':
+          description: Чат не является групповым или список пользователей пуст
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Пользователь не состоит в группе
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
+  /chats/{chat_id}/messages:
+    get:
+      summary: Получение истории сообщений чата с курсорной пагинацией
+      description: Возвращает порцию сообщений чата (до `limit` штук), отсортированных в хронологическом порядке. Поддерживает параметр `before` для подгрузки более старых записей.
+      operationId: getChatMessages
+      tags:
+        - Messages
+      parameters:
+        - in: path
+          name: chat_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Идентификатор чата
+        - in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 100
+          description: Максимальное количество возвращаемых сообщений (по умолчанию 50)
+        - in: query
+          name: before
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: ISO 8601 timestamp курсора для постраничной загрузки более старых сообщений
+      responses:
+        '200':
+          description: Список сообщений чата
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Message'
+        '401':
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Доступ запрещен (пользователь не является участником чата)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    post:
+      summary: Отправка сообщения в чат по HTTP
+      description: Резервный HTTP-канал отправки сообщения при сбое WebSocket-соединения.
+      operationId: sendMessageHttp
+      tags:
+        - Messages
+      parameters:
+        - in: path
+          name: chat_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Идентификатор чата
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+      responses:
+        '201':
+          description: Сообщение успешно сохранено и доставлено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '400':
+          description: Пустое или некорректное сообщение
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Доступ запрещен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /chats/{chat_id}/messages/sync-keys:
+    post:
+      summary: Синхронизация E2EE-ключей истории сообщений для добавленных участников
+      description: Пакетное обновление словаря `recipientKeys` в существующих сообщениях (Key Re-wrapping) для предоставления доступа к истории вновь вступившим участникам группы.
+      operationId: syncMessageKeys
+      tags:
+        - Messages
+      parameters:
+        - in: path
+          name: chat_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Идентификатор группового чата
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SyncKeysRequest'
+      responses:
+        '200':
+          description: Ключи успешно синхронизированы в базе данных
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncKeysResponse'
+        '400':
+          description: Неверный формат запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Пользователь не состоит в чате
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /chats/{chat_id}/read:
+    post:
+      summary: Пометка сообщений чата как прочитанных
+      description: Обновляет статус `is_read = true` для входящих сообщений диалога вплоть до указанного идентификатора.
+      operationId: markChatAsRead
+      tags:
+        - Messages
+      parameters:
+        - in: path
+          name: chat_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Идентификатор чата
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarkReadRequest'
+      responses:
+        '200':
+          description: Сообщения успешно помечены прочитанными
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarkReadResponse'
+        '401':
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Доступ запрещен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Внутренняя ошибка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+#noinspection SwYamlUnresolvedReferencesInspection
 components:
   securitySchemes:
-    bearerAuth:
+    BearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Введите Bearer токен авторизации
+      description: RFC 7519 HMAC-SHA256 JWT токен авторизации в заголовке Authorization (Bearer <token>)
 
+  #noinspection SwYamlUnresolvedReferencesInspection
   schemas:
     HealthResponse:
       type: object
+      required:
+        - status
+        - database
       properties:
         status:
           type: string
+          description: Статус HTTP-сервера
           example: healthy
-      required:
-        - status
+        database:
+          type: string
+          description: Статус пула соединений PostgreSQL
+          example: connected
 
     ServerKeyResponse:
       type: object
-      properties:
-        publicKey:
-          type: string
-          description: Публичный ключ сервера в PEM формате
-          example: "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A...\n-----END PUBLIC KEY-----"
-        keyId:
-          type: string
-          example: server-rsa-key-01
       required:
         - publicKey
         - keyId
+      properties:
+        publicKey:
+          type: string
+          description: Открытый RSA-ключ сервера в формате PEM
+          example: "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA...\n-----END PUBLIC KEY-----"
+        keyId:
+          type: string
+          description: Идентификатор ключа сервера
+          example: server-rsa-key-01
+
+    PublicKeyResponse:
+      type: object
+      required:
+        - userId
+        - publicKey
+      properties:
+        userId:
+          type: string
+          format: uuid
+          example: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+        publicKey:
+          type: string
+          description: Открытый RSA-ключ пользователя в формате PEM
+          example: "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA...\n-----END PUBLIC KEY-----"
 
     RegisterRequest:
       type: object
+      required:
+        - username
+        - password
       properties:
         username:
           type: string
           minLength: 3
           maxLength: 50
-          example: alex_sec
+          description: Уникальное имя пользователя
+          example: voltic
         password:
           type: string
           minLength: 6
+          description: Пароль пользователя
           example: myStrongPassword123
         publicKey:
           type: string
           nullable: true
-          description: Публичный RSA ключ клиента для сквозного шифрования (PEM)
-      required:
-        - username
-        - password
+          description: Публичный RSA-ключ пользователя для сквозного E2EE-шифрования (PEM)
+          example: "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA...\n-----END PUBLIC KEY-----"
+        encryptedPrivateKey:
+          type: string
+          nullable: true
+          description: Зашифрованный закрытый RSA-ключ клиента (Zero-Knowledge Key Vault, AES-256-GCM)
+          example: '{"iv":"aBc...","ciphertext":"xYz...","tag":"123..."}'
 
     LoginRequest:
       type: object
-      properties:
-        username:
-          type: string
-          example: alex_sec
-        password:
-          type: string
-          example: myStrongPassword123
       required:
         - username
         - password
+      properties:
+        username:
+          type: string
+          description: Имя пользователя
+          example: voltic
+        password:
+          type: string
+          description: Пароль пользователя
+          example: myStrongPassword123
 
     User:
       type: object
+      required:
+        - id
+        - username
       properties:
         id:
           type: string
           format: uuid
+          description: Уникальный идентификатор пользователя
           example: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
         username:
           type: string
-          example: alex_sec
+          description: Имя пользователя
+          example: voltic
         publicKey:
           type: string
           nullable: true
-          description: Открытый ключ пользователя для E2EE шифрования
+          description: Открытый RSA-ключ для E2EE-шифрования сообщений
+          example: "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA...\n-----END PUBLIC KEY-----"
+        encryptedPrivateKey:
+          type: string
+          nullable: true
+          description: Зашифрованный закрытый RSA-ключ клиента (Zero-Knowledge Key Vault)
+          example: '{"iv":"aBc...","ciphertext":"xYz...","tag":"123..."}'
         createdAt:
           type: string
           format: date-time
+          description: Дата и время регистрации пользователя
           example: "2026-10-12T19:00:00Z"
-      required:
-        - id
-        - username
 
     AuthResponse:
       type: object
+      required:
+        - token
+        - user
       properties:
         token:
           type: string
-          description: Токен доступа (Bearer JWT / Session token)
+          description: RFC 7519 HMAC-SHA256 JWT токен доступа
           example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
         user:
           $ref: '#/components/schemas/User'
         serverPublicKey:
           type: string
           nullable: true
-          description: Публичный ключ сервера для быстрого рукопожатия
+          description: Публичный ключ сервера для быстрого асимметричного рукопожатия
+          example: "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A...\n-----END PUBLIC KEY-----"
+        encryptedPrivateKey:
+          type: string
+          nullable: true
+          description: Зашифрованный закрытый RSA-ключ для восстановления E2EE сессии
+          example: '{"iv":"aBc...","ciphertext":"xYz...","tag":"123..."}'
+
+    CurrentUserResponse:
+      type: object
       required:
-        - token
         - user
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
 
     Chat:
       type: object
+      required:
+        - id
+        - isGroup
+        - createdAt
+        - members
       properties:
         id:
           type: string
           format: uuid
+          description: Идентификатор чата
           example: a3b2c1d0-0000-1111-2222-333344445555
         isGroup:
           type: boolean
-          example: false
+          description: Признак группового чата (false — личный диалог, true — группа)
+          example: true
         name:
           type: string
           nullable: true
-          example: alex_sec
+          description: Название чата (обязательно для групп)
+          example: fullstack
         createdAt:
           type: string
           format: date-time
+          description: Время создания чата
           example: "2026-10-12T19:00:00Z"
         members:
           type: array
+          description: Список участников чата
           items:
             $ref: '#/components/schemas/User'
         lastMessage:
           $ref: '#/components/schemas/Message'
         unreadCount:
           type: integer
+          description: Количество непрочитанных сообщений в данном чате
           default: 0
-          example: 0
-      required:
-        - id
-        - isGroup
-        - createdAt
-        - members
+          example: 2
 
     CreateChatRequest:
       type: object
+      required:
+        - isGroup
       properties:
         isGroup:
           type: boolean
           default: false
+          description: Тип чата (true для группы, false для диалога)
+          example: true
         name:
           type: string
           nullable: true
-          description: Название группы (обязательно для групповых чатов)
-          example: Команда разработки
+          description: Название группы (обязательно для группового чата)
+          example: fullstack
         memberIds:
           type: array
           items:
             type: string
             format: uuid
-          description: Список идентификаторов участников чата
+          description: Список идентификаторов участников (необязателен при создании группы)
           example:
             - 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+
+    AddMembersRequest:
+      type: object
       required:
-        - isGroup
-        - memberIds
+        - userIds
+      properties:
+        userIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Список идентификаторов добавляемых пользователей
+          example:
+            - 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+
+    MessageStatus:
+      type: string
+      description: Статус доставки и прочтения сообщения
+      enum:
+        - sending
+        - sent
+        - delivered
+        - read
+        - failed
+      example: read
 
     Message:
       type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-          example: f1e2d3c4-b5a6-7890-1234-56789abcdef0
-        chatId:
-          type: string
-          format: uuid
-          example: a3b2c1d0-0000-1111-2222-333344445555
-        senderId:
-          type: string
-          format: uuid
-          nullable: true
-          example: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
-        senderUsername:
-          type: string
-          nullable: true
-          example: alex_sec
-        content:
-          type: string
-          description: Открытый текст или зашифрованный payload (JSON string c AES-GCM)
-          example: "Привет! Как продвигается проект?"
-        createdAt:
-          type: string
-          format: date-time
-          example: "2026-10-12T19:05:00Z"
-        isRead:
-          type: boolean
-          default: false
-          example: false
       required:
         - id
         - chatId
         - content
         - createdAt
         - isRead
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Уникальный идентификатор сообщения
+          example: f1e2d3c4-b5a6-7890-1234-56789abcdef0
+        chatId:
+          type: string
+          format: uuid
+          description: Идентификатор чата
+          example: a3b2c1d0-0000-1111-2222-333344445555
+        senderId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Идентификатор автора сообщения
+          example: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+        senderUsername:
+          type: string
+          nullable: true
+          description: Имя пользователя автора сообщения
+          example: voltic
+        content:
+          type: string
+          description: Расшифрованный текст или маркер статуса E2EE
+          example: "Привет!"
+        encryptedContent:
+          type: string
+          nullable: true
+          description: Исходная зашифрованная строка JSON payload
+          example: '{"iv":"...","ciphertext":"...","recipientKeys":{"...":"..."}}'
+        createdAt:
+          type: string
+          format: date-time
+          description: Время отправки сообщения
+          example: "2026-10-12T19:05:00Z"
+        isRead:
+          type: boolean
+          description: Флаг прочтения сообщения
+          default: false
+          example: true
+        status:
+          $ref: '#/components/schemas/MessageStatus'
+
+    SendMessageRequest:
+      type: object
+      required:
+        - content
+      properties:
+        content:
+          type: string
+          description: Текст сообщения или зашифрованный AES-GCM payload
+          example: "Привет!"
+        recipientKeys:
+          type: object
+          description: Зашифрованные RSA-ключами участников сессионные AES-ключи (мапа userId -> wrappedKey)
+          additionalProperties:
+            type: string
+          example:
+            "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d": "aB3...wrappedKey..."
+
+    MarkReadRequest:
+      type: object
+      properties:
+        messageId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Идентификатор конкретного прочитанного сообщения
+          example: f1e2d3c4-b5a6-7890-1234-56789abcdef0
+
+    MarkReadResponse:
+      type: object
+      required:
+        - success
+        - chatId
+        - markedCount
+      properties:
+        success:
+          type: boolean
+          example: true
+        chatId:
+          type: string
+          format: uuid
+          example: a3b2c1d0-0000-1111-2222-333344445555
+        markedCount:
+          type: integer
+          description: Количество обновленных записей
+          example: 5
+
+    SyncKeyItem:
+      type: object
+      required:
+        - messageId
+        - userId
+        - wrappedKey
+      properties:
+        messageId:
+          type: string
+          format: uuid
+          description: Идентификатор сообщения для обновления ключа
+          example: f1e2d3c4-b5a6-7890-1234-56789abcdef0
+        userId:
+          type: string
+          format: uuid
+          description: Идентификатор пользователя-получателя ключа
+          example: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+        wrappedKey:
+          type: string
+          description: Сессионный AES-ключ, зашифрованный открытым RSA-ключом получателя
+          example: "aB3...wrappedKey..."
+
+    SyncKeysRequest:
+      type: object
+      required:
+        - updates
+      properties:
+        updates:
+          type: array
+          description: Пакет обновлений сессионных ключей для добавленных участников
+          items:
+            $ref: '#/components/schemas/SyncKeyItem'
+
+    SyncKeysResponse:
+      type: object
+      required:
+        - success
+        - chatId
+        - updatedCount
+      properties:
+        success:
+          type: boolean
+          example: true
+        chatId:
+          type: string
+          format: uuid
+          example: a3b2c1d0-0000-1111-2222-333344445555
+        updatedCount:
+          type: integer
+          description: Количество успешно синхронизированных сообщений
+          example: 12
 
     ErrorResponse:
       type: object
+      required:
+        - message
       properties:
         error:
           type: string
-          example: User already exists
+          description: Короткий строковый код ошибки
+          example: "Bad Request"
         message:
           type: string
-          example: Пользователь с таким именем уже зарегистрирован
+          description: Подробное описание причины ошибки
+          example: "Неверный логин или пароль"
         statusCode:
           type: integer
+          description: Числовой HTTP-код ответа
           example: 400
-      required:
-        - error
 
     WsEventType:
       type: string
+      description: Тип события или пакета протокола WebSocket
       enum:
         - auth
-        - handshake
-        - message
-        - message_ack
-        - read
+        - auth_ack
         - ping
         - pong
+        - message
+        - message_ack
+        - chat.send_message
+        - chat.new_message
+        - chat.message_ack
+        - chat.created
+        - chat.members_updated
+        - chat.keys_synced
+        - read
+        - chat.read
+        - chat.message_read
         - error
-      description: Тип события / пакета WebSocket
+      example: chat.new_message
 
     WsEventPacket:
       type: object
-      description: Базовый конверт (envelope) любого сообщения по протоколу WebSocket
+      required:
+        - type
+        - payload
+      description: Базовый конверт (envelope) пакета протокола WebSocket
       properties:
         type:
           $ref: '#/components/schemas/WsEventType'
         payload:
-          type: object
           description: Полезная нагрузка пакета (зависит от type)
+          anyOf:
+            - $ref: '#/components/schemas/WsAuthPayload'
+            - $ref: '#/components/schemas/WsAuthAckPayload'
+            - $ref: '#/components/schemas/WsSendMessagePayload'
+            - $ref: '#/components/schemas/WsMessageAckPayload'
+            - $ref: '#/components/schemas/WsKeysSyncedPayload'
+            - $ref: '#/components/schemas/WsReadPayload'
+            - $ref: '#/components/schemas/WsMessageReadPayload'
+            - $ref: '#/components/schemas/WsMembersUpdatedPayload'
+            - $ref: '#/components/schemas/WsErrorPayload'
         id:
           type: string
-          description: Опциональный уникальный идентификатор запроса/пакета
+          description: Опциональный клиентский идентификатор пакета для отслеживания ack
           example: "req-12345"
         timestamp:
           type: string
           format: date-time
+          description: Время генерации пакета
           example: "2026-10-12T19:05:00Z"
-      required:
-        - type
-        - payload
 
     WsAuthPayload:
       type: object
+      required:
+        - token
       description: Пакет первичной аутентификации WebSocket-соединения
       properties:
         token:
           type: string
-          description: Bearer / JWT токен пользователя
+          description: RFC 7519 HMAC-SHA256 JWT токен доступа
           example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
         encryptedSessionKey:
           type: string
           nullable: true
           description: Сессионный AES-ключ клиента, зашифрованный RSA-ключом сервера (Base64)
+
+    WsAuthAckPayload:
+      type: object
       required:
-        - token
+        - status
+        - userId
+      description: Подтверждение успешной авторизации WebSocket-сессии
+      properties:
+        status:
+          type: string
+          example: authenticated
+        userId:
+          type: string
+          format: uuid
+          example: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
 
     WsSendMessagePayload:
       type: object
+      required:
+        - chatId
+        - content
       description: Пакет отправки сообщения в чат (клиент -> сервер)
       properties:
         chatId:
@@ -501,61 +1251,128 @@ components:
           example: a3b2c1d0-0000-1111-2222-333344445555
         content:
           type: string
-          description: Текст или зашифрованный AES-GCM payload
+          description: Расшифрованный текст или зашифрованный payload
           example: "Привет!"
+        recipientKeys:
+          type: object
+          description: Словарь зашифрованных симметричных ключей участников
+          additionalProperties:
+            type: string
         clientMsgId:
           type: string
-          description: Локальный ID на клиенте для сопоставления ack-ответов
-          example: "temp-msg-987"
-      required:
-        - chatId
-        - content
+          description: Временный идентификатор на клиенте для мгновенного подтверждения (ack)
+          example: "temp-1794938581"
 
     WsMessageAckPayload:
       type: object
-      description: Подтверждение доставки и сохранения сообщения (сервер -> клиент)
+      required:
+        - status
+        - chatId
+      description: Подтверждение доставки и сохранения сообщения в БД (сервер -> клиент)
       properties:
-        clientMsgId:
-          type: string
-          example: "temp-msg-987"
         status:
           type: string
-          enum: [delivered, failed]
+          enum: [delivered, sent, failed]
           example: delivered
-        serverMessageId:
+        chatId:
+          type: string
+          format: uuid
+          example: a3b2c1d0-0000-1111-2222-333344445555
+        messageId:
           type: string
           format: uuid
           example: f1e2d3c4-b5a6-7890-1234-56789abcdef0
-      required:
-        - clientMsgId
-        - status
+        clientMsgId:
+          type: string
+          nullable: true
+          example: "temp-1794938581"
 
-    WsReadPayload:
+    WsKeysSyncedPayload:
       type: object
-      description: Уведомление о прочтении сообщения
+      required:
+        - chatId
+        - count
+      description: Уведомление о завершении синхронизации ключей истории сообщений для добавленных участников
       properties:
         chatId:
           type: string
           format: uuid
+          example: a3b2c1d0-0000-1111-2222-333344445555
+        count:
+          type: integer
+          description: Количество обновленных сообщений
+          example: 10
+
+    WsReadPayload:
+      type: object
+      required:
+        - chatId
+      description: Запрос на пометку сообщений прочитанными (клиент -> сервер)
+      properties:
+        chatId:
+          type: string
+          format: uuid
+          example: a3b2c1d0-0000-1111-2222-333344445555
         messageId:
           type: string
           format: uuid
+          nullable: true
+          description: Идентификатор конкретного прочитанного сообщения
+          example: f1e2d3c4-b5a6-7890-1234-56789abcdef0
+
+    WsMessageReadPayload:
+      type: object
+      required:
+        - chatId
+        - userId
+      description: Рассылка участникам чата о прочтении сообщений (сервер -> клиент)
+      properties:
+        chatId:
+          type: string
+          format: uuid
+          example: a3b2c1d0-0000-1111-2222-333344445555
         userId:
           type: string
           format: uuid
+          description: Идентификатор пользователя, прочитавшего сообщения
+          example: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+        messageId:
+          type: string
+          format: uuid
+          nullable: true
+          example: f1e2d3c4-b5a6-7890-1234-56789abcdef0
+        updatedCount:
+          type: integer
+          example: 4
+
+    WsMembersUpdatedPayload:
+      type: object
       required:
         - chatId
-        - messageId
+        - members
+      description: Оповещение об обновлении состава участников группы
+      properties:
+        chatId:
+          type: string
+          format: uuid
+          example: a3b2c1d0-0000-1111-2222-333344445555
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
 
     WsErrorPayload:
       type: object
-      description: Ошибка уровня WebSocket
+      required:
+        - message
+      description: Ошибка уровня протокола WebSocket
       properties:
         message:
           type: string
+          description: Описание ошибки
           example: "Неверный формат пакета"
         code:
           type: string
+          nullable: true
+          description: Код ошибки
           example: "INVALID_PAYLOAD"
-      required:
-        - message

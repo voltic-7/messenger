@@ -20,16 +20,20 @@ namespace {
         std::unordered_map<std::string, std::string> env_vars;
         std::ifstream file(file_path);
         if (!file.is_open()) {
-            // Пробуем поискать на один уровень выше (например, при запуске из backend/ или build/)
+            // Check one directory up (e.g. running from backend/ or build/)
             file.open("../" + file_path);
         }
 
         if (!file.is_open()) {
-            LOG_WARN("[Config] Файл .env не найден по пути '{}', используются системные переменные окружения", file_path);
+            if (std::getenv("DB_HOST") != nullptr || std::getenv("APP_ENV") != nullptr) {
+                LOG_INFO("[Config] .env file not found, using provided environment variables");
+            } else {
+                LOG_WARN("[Config] .env file not found at path '{}', using system environment variables", file_path);
+            }
             return env_vars;
         }
 
-        LOG_INFO("[Config] Чтение конфигурации из .env файла: {}", file_path);
+        LOG_INFO("[Config] Reading configuration from .env file: {}", file_path);
         std::string line;
         while (std::getline(file, line)) {
             line = trim(line);
@@ -45,7 +49,7 @@ namespace {
             std::string key = trim(line.substr(0, delimiter_pos));
             std::string value = trim(line.substr(delimiter_pos + 1));
 
-            // Удаление окружающих кавычек, если они есть
+            // Strip surrounding quotes if present
             if (value.size() >= 2 &&
                 ((value.front() == '"' && value.back() == '"') ||
                  (value.front() == '\'' && value.back() == '\''))) {
@@ -65,19 +69,16 @@ namespace {
         const std::string& key,
         const std::string& default_value
     ) {
-        // Приоритет 1: системная переменная окружения (например, переданная через Docker)
         const char* sys_env = std::getenv(key.c_str());
         if (sys_env && sys_env[0] != '\0') {
             return std::string(sys_env);
         }
 
-        // Приоритет 2: значение из прочитанного .env файла
         auto it = env_file.find(key);
         if (it != env_file.end() && !it->second.empty()) {
             return it->second;
         }
 
-        // Приоритет 3: значение по умолчанию
         return default_value;
     }
 }
@@ -92,8 +93,9 @@ AppConfig& InitConfig(const std::string& env_file_path) {
 
     g_config.app_env = get_env_or_default(env_file, "APP_ENV", "development");
     g_config.log_level = get_env_or_default(env_file, "LOG_LEVEL", "DEBUG");
+    g_config.log_format = get_env_or_default(env_file, "LOG_FORMAT", "text");
 
-    // Серверные настройки
+    // Server configuration
     g_config.server.host = get_env_or_default(env_file, "SERVER_HOST", "0.0.0.0");
     g_config.server.port = static_cast<uint16_t>(
         std::stoi(get_env_or_default(env_file, "SERVER_PORT", "8080"))
@@ -101,8 +103,9 @@ AppConfig& InitConfig(const std::string& env_file_path) {
     g_config.server.ws_port = static_cast<uint16_t>(
         std::stoi(get_env_or_default(env_file, "WS_PORT", "8080"))
     );
+    g_config.server.cors_allowed_origins = get_env_or_default(env_file, "CORS_ALLOWED_ORIGINS", "*");
 
-    // База данных (поддержка POSTGRES_* и DB_* для гибкости в Docker/локально)
+    // Database configuration
     g_config.db.host = get_env_or_default(env_file, "DB_HOST", "localhost");
     g_config.db.port = static_cast<uint16_t>(
         std::stoi(get_env_or_default(env_file, "DB_PORT", "5432"))
@@ -117,7 +120,7 @@ AppConfig& InitConfig(const std::string& env_file_path) {
         env_file, "POSTGRES_DB", get_env_or_default(env_file, "DB_NAME", "postgres")
     );
 
-    // Секреты и авторизация
+    // Security & Auth
     g_config.security.jwt_secret = get_env_or_default(
         env_file, "JWT_SECRET", "default_jwt_secret_change_me_in_prod"
     );
@@ -127,8 +130,8 @@ AppConfig& InitConfig(const std::string& env_file_path) {
 
     g_initialized = true;
 
-    LOG_INFO("[Config] Конфигурация успешно загружена: APP_ENV={}, LOG_LEVEL={}, Порт={}, БД={}:{}/{}",
-             g_config.app_env, g_config.log_level, g_config.server.port,
+    LOG_INFO("[Config] Configuration loaded successfully: APP_ENV={}, LOG_LEVEL={}, LOG_FORMAT={}, port={}, DB={}:{}/{}",
+             g_config.app_env, g_config.log_level, g_config.log_format, g_config.server.port,
              g_config.db.host, g_config.db.port, g_config.db.db_name);
 
     return g_config;

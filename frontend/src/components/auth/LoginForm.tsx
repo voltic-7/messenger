@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
-import { validateUsername, validatePassword } from '../../utils/validators';
 import { Lock, User as UserIcon, Eye, EyeOff } from 'lucide-react';
 
 interface LoginFormProps {
@@ -21,14 +20,16 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, onSwitchToRegis
     e.preventDefault();
     setErrors({});
 
-    const usernameValidation = validateUsername(username);
-    const passwordValidation = validatePassword(password);
+    const newErrors: { username?: string; password?: string } = {};
+    if (!username.trim()) {
+      newErrors.username = 'Имя пользователя обязательно для заполнения';
+    }
+    if (!password) {
+      newErrors.password = 'Пароль обязателен для заполнения';
+    }
 
-    if (!usernameValidation.isValid || !passwordValidation.isValid) {
-      setErrors({
-        username: usernameValidation.error,
-        password: passwordValidation.error,
-      });
+    if (newErrors.username || newErrors.password) {
+      setErrors(newErrors);
       return;
     }
 
@@ -36,14 +37,18 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, onSwitchToRegis
       await login({ username, password });
       onSuccess?.();
     } catch (err: unknown) {
-      const errorMsg = err instanceof Error ? err.message : 'Ошибка аутентификации';
-      setErrors({ general: errorMsg });
+      let errorMsg = err instanceof Error ? err.message : 'Ошибка аутентификации';
+      if (errorMsg === 'Invalid password') {
+        setErrors({ password: 'Неверный пароль' });
+      } else if (errorMsg === 'User not found') {
+        setErrors({ username: 'Пользователь не найден' });
+      } else if (errorMsg === 'Invalid username or password') {
+        errorMsg = 'Неверное имя пользователя или пароль';
+        setErrors({ general: errorMsg });
+      } else {
+        setErrors({ general: errorMsg });
+      }
     }
-  };
-
-  const handleDemoFill = (demoUser: string) => {
-    setUsername(demoUser);
-    setPassword('secret123');
   };
 
   return (
@@ -57,7 +62,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, onSwitchToRegis
 
       <Input
         label="Имя пользователя"
-        placeholder="Например: alex_sec"
+        placeholder="Введите имя пользователя"
         value={username}
         onChange={(e) => setUsername(e.target.value)}
         error={errors.username}
@@ -93,30 +98,13 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, onSwitchToRegis
         </Button>
       </div>
 
-      {/* Demo Credentials Helper */}
-      <div className="pt-3 border-t border-[#101921]">
-        <p className="text-[11px] text-[#708499] mb-2">Быстрый вход (демо-аккаунты):</p>
-        <div className="flex flex-wrap gap-2">
-          {['alex_sec', 'elena_crypto', 'dmitry_dev'].map((u) => (
-            <button
-              key={u}
-              type="button"
-              onClick={() => handleDemoFill(u)}
-              className="text-[11px] px-2.5 py-1 bg-[#242f3d] hover:bg-[#202b36] text-[#f5f5f5] rounded-lg transition-colors border border-[#101921] cursor-pointer"
-            >
-              @{u}
-            </button>
-          ))}
-        </div>
-      </div>
-
       <div className="text-center pt-2">
-        <p className="text-xs text-[#708499]">
+        <p className="text-xs text-[#94a3b8]">
           Нет аккаунта?{' '}
           <button
             type="button"
             onClick={onSwitchToRegister}
-            className="text-[#3390ec] hover:text-[#2b7ec9] font-medium ml-1 cursor-pointer"
+            className="text-[#0066ff] hover:text-[#0052cc] font-medium ml-1 cursor-pointer"
           >
             Зарегистрироваться
           </button>
