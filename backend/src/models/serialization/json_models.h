@@ -32,7 +32,7 @@ namespace models {
             {"id", m.id},
             {"chatId", m.chat_id},
             {"senderId", m.sender_id.has_value() ? nlohmann::json(m.sender_id.value()) : nlohmann::json(nullptr)},
-            {"senderUsername", m.sender_username.has_value() ? nlohmann::json(m.sender_username.value()) : nlohmann::json("Удаленный автор")},
+            {"senderUsername", m.sender_username.has_value() ? nlohmann::json(m.sender_username.value()) : nlohmann::json("Deleted user")},
             {"content", m.content},
             {"createdAt", m.created_at},
             {"isRead", m.is_read}

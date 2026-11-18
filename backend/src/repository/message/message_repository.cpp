@@ -31,10 +31,10 @@ namespace database {
 
             txn.commit();
             std::string msgId = res.empty() ? "" : res[0]["id"].as<std::string>();
-            LOG_INFO("[DB] Сообщение {} от пользователя {} в чат {} успешно сохранено", msgId, senderId, chatId);
+            LOG_INFO("[DB] Message {} from user {} saved to chat {} successfully", msgId, senderId, chatId);
             return msgId;
         } catch (const std::exception& e) {
-            LOG_ERROR("[DB] Ошибка сохранения сообщения в БД: {}", e.what());
+            LOG_ERROR("[DB] Failed to save message to DB: {}", e.what());
             return "";
         }
     }
@@ -49,7 +49,7 @@ namespace database {
             if (beforeTimestamp.empty()) {
                 std::string query =
                     "SELECT * FROM ("
-                    "  SELECT m.id::text, m.sender_id::text, COALESCE(u.username, 'Удаленный автор') AS username, "
+                    "  SELECT m.id::text, m.sender_id::text, COALESCE(u.username, 'Deleted user') AS username, "
                     "         m.chat_id::text, m.content, m.created_at::text, COALESCE(m.is_read, FALSE) AS is_read "
                     "  FROM messages m "
                     "  LEFT JOIN users u ON m.sender_id = u.id "
@@ -62,7 +62,7 @@ namespace database {
             } else {
                 std::string query =
                     "SELECT * FROM ("
-                    "  SELECT m.id::text, m.sender_id::text, COALESCE(u.username, 'Удаленный автор') AS username, "
+                    "  SELECT m.id::text, m.sender_id::text, COALESCE(u.username, 'Deleted user') AS username, "
                     "         m.chat_id::text, m.content, m.created_at::text, COALESCE(m.is_read, FALSE) AS is_read "
                     "  FROM messages m "
                     "  LEFT JOIN users u ON m.sender_id = u.id "
@@ -86,7 +86,7 @@ namespace database {
                 messages.push_back(msg);
             }
         } catch (const std::exception& e) {
-            LOG_ERROR("[DB] Ошибка получения сообщений из БД: {}", e.what());
+            LOG_ERROR("[DB] Failed to fetch messages from DB: {}", e.what());
         }
         return messages;
     }
@@ -144,7 +144,7 @@ namespace database {
                 updated.emplace_back(mId, sId);
             }
         } catch (const std::exception& e) {
-            LOG_ERROR("[DB] Ошибка обновления статуса прочтения сообщений: {}", e.what());
+            LOG_ERROR("[DB] Failed to update message read status: {}", e.what());
         }
         return updated;
     }
@@ -207,14 +207,14 @@ namespace database {
                     );
                     updatedCount += static_cast<int>(userKeys.size());
                 } catch (const std::exception& jsonEx) {
-                    LOG_WARN("[DB] Не удалось распарсить JSON сообщения {}: {}", messageId, jsonEx.what());
+                    LOG_WARN("[DB] Failed to parse message JSON {}: {}", messageId, jsonEx.what());
                 }
             }
 
             txn.commit();
-            LOG_INFO("[DB] batchUpdateRecipientKeys: успешно обновлено {} из {} записей для чата {}", updatedCount, updates.size(), chatId);
+            LOG_INFO("[DB] batchUpdateRecipientKeys: successfully updated {} of {} entries for chat {}", updatedCount, updates.size(), chatId);
         } catch (const std::exception& e) {
-            LOG_ERROR("[DB] Ошибка пакетного обновления recipientKeys в чате {}: {}", chatId, e.what());
+            LOG_ERROR("[DB] Failed to batch update recipientKeys in chat {}: {}", chatId, e.what());
         }
         return updatedCount;
     }

@@ -13,7 +13,7 @@ namespace transport::http {
 
     class HttpRouter {
     public:
-        // Регистрация всех HTTP-маршрутов приложения
+        // Register all application HTTP routes
         static void registerRoutes(crow::SimpleApp& app,
                                    service::AuthService& authService,
                                    service::ChatService& chatService,

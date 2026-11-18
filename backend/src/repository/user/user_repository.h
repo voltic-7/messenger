@@ -27,16 +27,16 @@ namespace database {
         explicit UserRepository(ConnectionPool& pool);
         explicit UserRepository(std::string connStr);
 
-        // Регистрация нового пользователя (сохранение хеша пароля и ключа, опционально возвращает id)
+        // Register new user (stores password hash and public key, optionally returns id)
         bool createUser(const std::string& username, const std::string& passwordHash, const std::string& publicKey, const std::string& encryptedPrivateKey = "", std::string* outUserId = nullptr);
 
-        // Поиск пользователя по логину (нужно при входе для проверки пароля)
+        // Find user by username (used for auth credential verification)
         std::optional<UserRecord> findByUsername(const std::string& username);
 
-        // Поиск пользователя по UUID
+        // Find user by UUID
         std::optional<UserRecord> findById(const std::string& id);
 
-        // Поиск пользователей по подстроке имени (для контактов/поиска)
+        // Search users by username substring (for contacts/search)
         std::vector<UserRecord> searchUsers(const std::string& query);
     };
 

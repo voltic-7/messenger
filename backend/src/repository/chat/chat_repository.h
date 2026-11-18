@@ -32,31 +32,31 @@ namespace database {
         explicit ChatRepository(ConnectionPool& pool);
         explicit ChatRepository(const std::string& connStr);
 
-        // Создать новый чат между пользователями (сохраняет в chats и chat_members)
+        // Create new chat between users (inserts into chats and chat_members)
         std::string createChat(const std::vector<std::string>& userIds, bool isGroup = false, const std::string& name = "");
 
-        // Добавить участника в чат
+        // Add member to chat
         void addMember(const std::string& chatId, const std::string& userId);
 
-        // Добавить нескольких участников в чат
+        // Add multiple members to chat
         void addMembers(const std::string& chatId, const std::vector<std::string>& userIds);
 
-        // Получить список чатов пользователя
+        // Get list of user's chats
         std::vector<ChatRecord> getUserChats(const std::string& userId);
 
-        // Проверить, является ли пользователь участником чата
+        // Check if user is a member of chat
         bool isMember(const std::string& chatId, const std::string& userId);
 
-        // Проверить, является ли чат групповым
+        // Check if chat is a group
         bool isGroup(const std::string& chatId);
 
-        // Проверка существования чата
+        // Check if chat exists
         bool chatExists(const std::string& chatId);
 
-        // Получить список ID участников чата
+        // Get list of chat member IDs
         std::vector<std::string> getChatMemberIds(const std::string& chatId);
 
-        // Получить подробный список участников чата
+        // Get detailed list of chat members
         std::vector<ChatMemberInfo> getChatMembers(const std::string& chatId);
 
     private:

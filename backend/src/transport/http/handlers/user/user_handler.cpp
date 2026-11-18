@@ -34,7 +34,7 @@ namespace transport::http {
                     response.add_header("Access-Control-Allow-Origin", "*");
                     return response;
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Ошибка поиска пользователей: {}", e.what());
+                    LOG_ERROR("[HTTP] Failed to search users: {}", e.what());
 
                     crow::response response(crow::status::INTERNAL_SERVER_ERROR, "{\"error\": \"Internal server error\"}");
                     response.add_header("Content-Type", "application/json");
@@ -113,7 +113,7 @@ namespace transport::http {
                     return response;
 
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Ошибка получения пользователя {}: {}", userId, e.what());
+                    LOG_ERROR("[HTTP] Failed to get user {}: {}", userId, e.what());
 
                     crow::response response(crow::status::INTERNAL_SERVER_ERROR, "{\"error\": \"Internal server error\"}");
                     response.add_header("Content-Type", "application/json");

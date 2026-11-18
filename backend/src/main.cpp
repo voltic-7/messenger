@@ -20,10 +20,10 @@
 
 int main() {
     const auto& config = InitConfig(".env");
-    init_logger(config.log_level);
+    init_logger(config.log_level, "", config.log_format);
 
     uint16_t port = config.server.port;
-    LOG_INFO("Запуск Messenger C++ HTTP Server на порту {}...", port);
+    LOG_INFO("[Server] Starting Messenger C++ HTTP Server on port {}...", port);
 
     security::KeyManager::initializeServerKeys();
 

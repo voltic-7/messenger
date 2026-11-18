@@ -30,6 +30,7 @@ struct SecurityConfig {
 struct AppConfig {
     std::string app_env{"development"};
     std::string log_level{"DEBUG"};
+    std::string log_format{"text"};
     ServerConfig server;
     DatabaseConfig db;
     SecurityConfig security;

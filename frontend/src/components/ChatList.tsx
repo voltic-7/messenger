@@ -309,7 +309,6 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
               </label>
               <input
                 type="text"
-                placeholder="Например: Рабочая группа"
                 value={groupName}
                 onChange={(e) => setGroupName(e.target.value)}
                 onKeyDown={(e) => {
@@ -352,13 +351,12 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
 
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-[#708499] block">
-                Добавить участников (необязательно):
+                Добавить участников:
               </label>
               <div className="relative">
                 <Search className="w-4 h-4 text-[#708499] absolute left-3 top-3 pointer-events-none" />
                 <input
                   type="text"
-                  placeholder="Поиск участников по логину..."
                   value={groupUserSearchQuery}
                   onChange={(e) => {
                     setGroupUserSearchQuery(e.target.value);

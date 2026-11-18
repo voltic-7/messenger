@@ -3,16 +3,40 @@
 
 namespace transport::ws {
 
+    namespace {
+        std::string getCloseCodeDescription(uint16_t code) {
+            switch (code) {
+                case 1000: return "Normal Closure";
+                case 1001: return "Going Away (tab closed or navigated away)";
+                case 1002: return "Protocol Error";
+                case 1003: return "Unsupported Data";
+                case 1005: return "No Status Received";
+                case 1006: return "Abnormal Closure (connection dropped without close frame)";
+                case 1007: return "Invalid Frame Payload Data";
+                case 1008: return "Policy Violation";
+                case 1009: return "Message Too Big";
+                case 1010: return "Mandatory Extension Missing";
+                case 1011: return "Internal Server Error";
+                case 1012: return "Service Restart";
+                case 1013: return "Try Again Later";
+                case 1014: return "Bad Gateway";
+                case 1015: return "TLS Handshake Failed";
+                default:   return "No reason provided";
+            }
+        }
+    }
+
     void WsRouter::registerRoutes(crow::SimpleApp& app,
                                    WsConnectionManager& connectionManager,
                                    WsMessageHandler& messageHandler) {
 
         CROW_WEBSOCKET_ROUTE(app, "/ws")
             .onopen([&connectionManager](crow::websocket::connection& conn) {
-                LOG_INFO("[WebSocket] Новое подключение: {}", conn.get_remote_ip());
+                LOG_INFO("[WebSocket] New connection from {}", conn.get_remote_ip());
             })
             .onclose([&connectionManager](crow::websocket::connection& conn, const std::string& reason, uint16_t status_code) {
-                LOG_WARN("[WebSocket] Клиент отключился (код: {}, причина: {})", status_code, reason);
+                std::string effectiveReason = reason.empty() ? getCloseCodeDescription(status_code) : reason;
+                LOG_WARN("[WebSocket] Client disconnected (code: {}, reason: {})", status_code, effectiveReason);
                 connectionManager.removeConnectionByConn(&conn);
             })
             .onmessage([&connectionManager, &messageHandler](crow::websocket::connection& conn, const std::string& data, bool is_binary) {

@@ -27,7 +27,7 @@ namespace database {
                 );
                 if (!existingChatRows.empty()) {
                     std::string existingId = existingChatRows[0]["id"].as<std::string>();
-                    LOG_INFO("[DB] Найден существующий личный диалог: {}", existingId);
+                    LOG_INFO("[DB] Found existing direct chat: {}", existingId);
                     return existingId;
                 }
             }
@@ -61,10 +61,10 @@ namespace database {
             }
 
             txn.commit();
-            LOG_INFO("[DB] Чат {} успешно создан с {} участниками", chatId, userIds.size());
+            LOG_INFO("[DB] Chat {} successfully created with {} members", chatId, userIds.size());
             return chatId;
         } catch (const std::exception& e) {
-            LOG_ERROR("[DB] Ошибка создания чата в БД: {}", e.what());
+            LOG_ERROR("[DB] Failed to create chat in DB: {}", e.what());
             return "";
         }
     }
@@ -81,7 +81,7 @@ namespace database {
 
             txn.commit();
         } catch (const std::exception& e) {
-            LOG_ERROR("[DB] Ошибка добавления участника {} в чат {}: {}", userId, chatId, e.what());
+            LOG_ERROR("[DB] Failed to add member {} to chat {}: {}", userId, chatId, e.what());
         }
     }
 
@@ -101,9 +101,9 @@ namespace database {
             }
 
             txn.commit();
-            LOG_INFO("[DB] Добавлено {} участников в чат {}", userIds.size(), chatId);
+            LOG_INFO("[DB] Added {} members to chat {}", userIds.size(), chatId);
         } catch (const std::exception& e) {
-            LOG_ERROR("[DB] Ошибка добавления участников в чат {}: {}", chatId, e.what());
+            LOG_ERROR("[DB] Failed to add members to chat {}: {}", chatId, e.what());
         }
     }
 
@@ -183,7 +183,7 @@ namespace database {
                 }
             }
         } catch (const std::exception& e) {
-            LOG_ERROR("[DB] Ошибка получения чатов пользователя {}: {}", userId, e.what());
+            LOG_ERROR("[DB] Failed to get chats for user {}: {}", userId, e.what());
         }
         return chats;
     }
@@ -199,7 +199,7 @@ namespace database {
             );
             return !res.empty();
         } catch (const std::exception& e) {
-            LOG_ERROR("[DB] Ошибка проверки участника чата: {}", e.what());
+            LOG_ERROR("[DB] Failed to check chat membership: {}", e.what());
             return false;
         }
     }
@@ -216,7 +216,7 @@ namespace database {
             if (res.empty()) return false;
             return res[0]["is_group"].as<bool>(false);
         } catch (const std::exception& e) {
-            LOG_ERROR("[DB] Ошибка проверки типа чата {}: {}", chatId, e.what());
+            LOG_ERROR("[DB] Failed to check chat type for {}: {}", chatId, e.what());
             return false;
         }
     }
@@ -232,7 +232,7 @@ namespace database {
             );
             return !res.empty();
         } catch (const std::exception& e) {
-            LOG_ERROR("[DB] Ошибка проверки существования чата: {}", e.what());
+            LOG_ERROR("[DB] Failed to check chat existence: {}", e.what());
             return false;
         }
     }
@@ -252,7 +252,7 @@ namespace database {
                 memberIds.push_back(r["user_id"].as<std::string>());
             }
         } catch (const std::exception& e) {
-            LOG_ERROR("[DB] Ошибка получения участников чата {}: {}", chatId, e.what());
+            LOG_ERROR("[DB] Failed to get chat members for {}: {}", chatId, e.what());
         }
         return memberIds;
     }
@@ -280,7 +280,7 @@ namespace database {
                 members.push_back(member);
             }
         } catch (const std::exception& e) {
-            LOG_ERROR("[DB] Ошибка получения подробного списка участников чата {}: {}", chatId, e.what());
+            LOG_ERROR("[DB] Failed to get detailed chat members for {}: {}", chatId, e.what());
         }
         return members;
     }

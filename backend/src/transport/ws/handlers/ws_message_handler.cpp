@@ -44,7 +44,7 @@ namespace transport::ws {
                 std::string uid = security::CryptoService::verifyToken(token);
                 if (!uid.empty()) {
                     connectionManager_.addConnection(uid, &conn);
-                    LOG_INFO("[WebSocket] Клиент успешно авторизован, userId: {}", uid);
+                    LOG_INFO("[WebSocket] Client authenticated, userId: {}", uid);
 
                     json ack;
                     ack["type"] = "auth_ack";
@@ -73,7 +73,7 @@ namespace transport::ws {
 
                 if (!chatId.empty()) {
                     auto readPairs = messageRepo_.markMessagesAsRead(chatId, senderUserId, msgId);
-                    LOG_INFO("[WebSocket] Сообщений прочитано в чате {}: {}", chatId, readPairs.size());
+                    LOG_INFO("[WebSocket] Messages marked as read in chat {}: count={}", chatId, readPairs.size());
 
                     for (const auto& pair : readPairs) {
                         const std::string& readMsgId = pair.first;
@@ -135,7 +135,7 @@ namespace transport::ws {
                 }
 
                 if (chatRepo_ && !chatRepo_->isMember(chatId, senderUserId)) {
-                    LOG_WARN("[WebSocket] Отказ в доступе: пользователь {} не является участником чата {}", senderUserId, chatId);
+                    LOG_WARN("[WebSocket] Access denied: user {} is not a member of chat {}", senderUserId, chatId);
                     json err;
                     err["type"] = "error";
                     err["payload"] = {{"message", "Forbidden: you are not a member of this chat"}};
@@ -144,7 +144,7 @@ namespace transport::ws {
                 }
 
                 std::string effectiveSenderId = senderUserId;
-                LOG_INFO("[WebSocket] Сообщение от пользователя '{}' в чат '{}'", effectiveSenderId, chatId);
+                LOG_INFO("[WebSocket] Message from user '{}' to chat '{}'", effectiveSenderId, chatId);
 
                 std::string senderUsername = payload.value("senderUsername", payload.value("sender_username", ""));
                 if (senderUsername.empty() && chatRepo_ && !chatId.empty()) {
@@ -202,7 +202,7 @@ namespace transport::ws {
             }
 
         } catch (const std::exception& e) {
-            LOG_ERROR("[WebSocket] Ошибка обработки сообщения: {}", e.what());
+            LOG_ERROR("[WebSocket] Error processing message: {}", e.what());
 
             json err;
             err["type"] = "error";

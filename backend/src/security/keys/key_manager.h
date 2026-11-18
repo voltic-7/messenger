@@ -7,13 +7,13 @@ namespace security {
 
     class KeyManager {
     public:
-        // Инициализация менеджера ключей (генерация или загрузка RSA-пар для сервера)
+        // Initialize key manager (generate or load server RSA keys)
         static void initializeServerKeys();
 
-        // Получение публичного ключа сервера в формате строки (для отправки клиентам)
+        // Get server public key PEM string
         static std::string getServerPublicKey();
 
-        // Проверка корректности публичного ключа пользователя (валидация перед сохранением в БД)
+        // Validate user public key PEM string before storing in DB
         static bool validateUserPublicKey(const std::string& publicKeyPem);
     };
 

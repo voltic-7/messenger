@@ -21,7 +21,9 @@ export const Auth: React.FC = () => {
               messenger
             </h1>
             <p className="text-sm text-[#708499] mt-1">
-              Войдите, чтобы начать общение
+              {activeTab === 'register'
+                ? 'Зарегистрируйтесь, чтобы начать общение'
+                : 'Войдите, чтобы начать общение'}
             </p>
           </div>
 

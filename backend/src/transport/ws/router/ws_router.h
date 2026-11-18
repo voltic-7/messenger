@@ -8,7 +8,7 @@ namespace transport::ws {
 
     class WsRouter {
     public:
-        // Регистрация WebSocket маршрута в приложении Crow
+        // Register WebSocket route in Crow application
         static void registerRoutes(crow::SimpleApp& app,
                                    WsConnectionManager& connectionManager,
                                    WsMessageHandler& messageHandler);

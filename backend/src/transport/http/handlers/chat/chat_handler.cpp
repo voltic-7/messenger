@@ -95,7 +95,7 @@ namespace transport::http {
                     return response;
 
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Ошибка получения списка чатов: {}", e.what());
+                    LOG_ERROR("[HTTP] Failed to get chat list: {}", e.what());
                     crow::response response(crow::status::INTERNAL_SERVER_ERROR, "{\"error\": \"Internal server error\"}");
                     response.add_header("Content-Type", "application/json");
                     response.add_header("Access-Control-Allow-Origin", "*");
@@ -189,7 +189,7 @@ namespace transport::http {
                     return response;
 
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Ошибка создания чата: {}", e.what());
+                    LOG_ERROR("[HTTP] Failed to create chat: {}", e.what());
 
                     json err;
                     err["error"] = "Invalid request format";
@@ -261,7 +261,7 @@ namespace transport::http {
                     return response;
 
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Ошибка получения истории сообщений чата {}: {}", chatId, e.what());
+                    LOG_ERROR("[HTTP] Failed to get message history for chat {}: {}", chatId, e.what());
 
                     json err;
                     err["error"] = "Internal server error";
@@ -347,7 +347,7 @@ namespace transport::http {
                     response.add_header("Access-Control-Allow-Origin", "*");
                     return response;
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Ошибка отправки сообщения в чат {}: {}", chatId, e.what());
+                    LOG_ERROR("[HTTP] Failed to send message to chat {}: {}", chatId, e.what());
                     crow::response response(crow::status::BAD_REQUEST, "{\"error\": \"Bad request\"}");
                     response.add_header("Content-Type", "application/json");
                     response.add_header("Access-Control-Allow-Origin", "*");
@@ -413,7 +413,7 @@ namespace transport::http {
                     response.add_header("Access-Control-Allow-Origin", "*");
                     return response;
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Ошибка отметки сообщений прочитанными в чате {}: {}", chatId, e.what());
+                    LOG_ERROR("[HTTP] Failed to mark messages as read in chat {}: {}", chatId, e.what());
                     crow::response response(crow::status::INTERNAL_SERVER_ERROR, "{\"error\": \"Internal server error\"}");
                     response.add_header("Content-Type", "application/json");
                     response.add_header("Access-Control-Allow-Origin", "*");
@@ -539,7 +539,7 @@ namespace transport::http {
                     response.add_header("Access-Control-Allow-Origin", "*");
                     return response;
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Ошибка добавления участников в чат {}: {}", chatId, e.what());
+                    LOG_ERROR("[HTTP] Failed to add members to chat {}: {}", chatId, e.what());
                     crow::response response(crow::status::INTERNAL_SERVER_ERROR, "{\"error\": \"Internal server error\"}");
                     response.add_header("Content-Type", "application/json");
                     response.add_header("Access-Control-Allow-Origin", "*");
@@ -622,7 +622,7 @@ namespace transport::http {
                     response.add_header("Access-Control-Allow-Origin", "*");
                     return response;
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Ошибка синхронизации ключей в чате {}: {}", chatId, e.what());
+                    LOG_ERROR("[HTTP] Failed to sync keys in chat {}: {}", chatId, e.what());
                     crow::response response(crow::status::BAD_REQUEST, "{\"error\": \"Invalid request format\"}");
                     response.add_header("Content-Type", "application/json");
                     response.add_header("Access-Control-Allow-Origin", "*");

@@ -45,7 +45,7 @@ namespace database {
 
     ConnectionPool::ConnectionPool(std::string connStr, size_t poolSize)
         : connStr_(std::move(connStr)), poolSize_(poolSize == 0 ? 1 : poolSize) {
-        LOG_INFO("[DB] Инициализация пула соединений PostgreSQL (размер: {})...", poolSize_);
+        LOG_INFO("[DB] Initializing PostgreSQL connection pool (size: {})...", poolSize_);
         for (size_t i = 0; i < poolSize_; ++i) {
             try {
                 auto conn = std::make_unique<pqxx::connection>(connStr_);
@@ -54,7 +54,7 @@ namespace database {
                     totalCreated_++;
                 }
             } catch (const std::exception& e) {
-                LOG_WARN("[DB] Не удалось открыть соединение при инициализации пула: {}", e.what());
+                LOG_WARN("[DB] Failed to open connection during pool initialization: {}", e.what());
                 break;
             }
         }
@@ -92,7 +92,7 @@ namespace database {
                 totalCreated_++;
                 return ConnectionHandle(*this, std::move(conn));
             } catch (const std::exception& e) {
-                LOG_ERROR("[DB] Ошибка создания нового подключения в пуле: {}", e.what());
+                LOG_ERROR("[DB] Failed to create new connection in pool: {}", e.what());
                 throw;
             }
         }
@@ -102,11 +102,11 @@ namespace database {
         });
 
         if (stopped_) {
-            throw std::runtime_error("ConnectionPool остановлен");
+            throw std::runtime_error("ConnectionPool is stopped");
         }
 
         if (!acquired || pool_.empty()) {
-            throw std::runtime_error("ConnectionPool: превышено время ожидания свободного подключения");
+            throw std::runtime_error("ConnectionPool: timeout waiting for available connection");
         }
 
         auto conn = std::move(pool_.front());
