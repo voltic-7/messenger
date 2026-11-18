@@ -140,29 +140,29 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
   const displayedChats = filteredChats;
 
   return (
-    <div className="flex flex-col h-full bg-[#17212b] relative select-none">
+    <div className="flex flex-col h-full bg-[#0f172a] relative select-none">
       <div className="p-2.5 pb-1 flex items-center gap-2">
         <button
           onClick={onOpenDrawer}
-          className="p-2 text-[#708499] hover:text-[#f5f5f5] hover:bg-[#202b36] rounded-full transition-colors cursor-pointer shrink-0"
+          className="p-2 text-[#94a3b8] hover:text-[#f8fafc] hover:bg-[#1e293b] rounded-full transition-colors cursor-pointer shrink-0"
           title="Меню"
         >
           <Menu className="w-5 h-5" />
         </button>
 
         <div className="flex-1 relative flex items-center">
-          <Search className="w-4 h-4 text-[#708499] absolute left-3 pointer-events-none" />
+          <Search className="w-4 h-4 text-[#94a3b8] absolute left-3 pointer-events-none" />
           <input
             type="text"
             placeholder="Поиск"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full h-9 pl-9 pr-8 bg-[#242f3d] text-[14px] text-[#f5f5f5] placeholder-[#708499] rounded-full focus:outline-none focus:bg-[#121921] focus:ring-1 focus:ring-[#3390ec] transition-all"
+            className="w-full h-9 pl-9 pr-8 bg-[#17223b] text-[14px] text-[#f8fafc] placeholder-[#64748b] rounded-full focus:outline-none focus:bg-[#0b101b] focus:ring-1 focus:ring-[#0066ff] border border-[#1e293b] transition-all"
           />
           {searchQuery && (
             <button
               onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 p-1 text-[#708499] hover:text-white rounded-full cursor-pointer"
+              className="absolute right-2.5 p-1 text-[#94a3b8] hover:text-white rounded-full cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -172,8 +172,8 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
 
       <div className="flex-1 overflow-y-auto p-1 space-y-0.5">
         {isLoadingChats && displayedChats.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-48 text-[#708499] text-xs">
-            <div className="animate-spin w-6 h-6 border-2 border-[#3390ec] border-t-transparent rounded-full mb-2" />
+          <div className="flex flex-col items-center justify-center h-48 text-[#94a3b8] text-xs">
+            <div className="animate-spin w-6 h-6 border-2 border-[#0066ff] border-t-transparent rounded-full mb-2" />
             <span>Загрузка чатов...</span>
           </div>
         ) : displayedChats.length > 0 ? (
@@ -190,10 +190,10 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
             />
           ))
         ) : (
-          <div className="flex flex-col items-center justify-center h-48 p-4 text-center text-[#708499]">
+          <div className="flex flex-col items-center justify-center h-48 p-4 text-center text-[#94a3b8]">
             <MessageSquare className="w-8 h-8 mb-2 opacity-40" />
-            <p className="text-sm font-medium text-[#f5f5f5]">Чатов пока нет</p>
-            <p className="text-xs text-[#708499] mt-1">
+            <p className="text-sm font-medium text-[#f8fafc]">Чатов пока нет</p>
+            <p className="text-xs text-[#94a3b8] mt-1">
               Нажмите синюю кнопку с карандашом, чтобы начать общение.
             </p>
           </div>
@@ -202,23 +202,23 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
 
       <div className="absolute bottom-5 right-5 z-20">
         {showFabMenu && (
-          <div className="absolute bottom-16 right-0 w-48 bg-[#242f3d] border border-[#101921] rounded-2xl shadow-2xl py-1.5 mb-1 z-30 animate-pop-in">
+          <div className="absolute bottom-16 right-0 w-48 bg-[#17223b] border border-[#1e293b] rounded-2xl shadow-2xl py-1.5 mb-1 z-30 animate-pop-in">
             <button
               onClick={() => {
                 setShowFabMenu(false);
                 setShowNewChatModal(true);
                 handleUserSearch('');
               }}
-              className="w-full px-3.5 py-2.5 text-left text-sm text-[#f5f5f5] hover:bg-[#17212b] flex items-center gap-2.5 transition-colors cursor-pointer"
+              className="w-full px-3.5 py-2.5 text-left text-sm text-[#f8fafc] hover:bg-[#0f172a] flex items-center gap-2.5 transition-colors cursor-pointer"
             >
-              <UserPlus className="w-4 h-4 text-[#3390ec]" />
+              <UserPlus className="w-4 h-4 text-[#0066ff]" />
               <span>Новый диалог</span>
             </button>
             <button
               onClick={handleOpenNewGroupModal}
-              className="w-full px-3.5 py-2.5 text-left text-sm text-[#f5f5f5] hover:bg-[#17212b] flex items-center gap-2.5 transition-colors cursor-pointer"
+              className="w-full px-3.5 py-2.5 text-left text-sm text-[#f8fafc] hover:bg-[#0f172a] flex items-center gap-2.5 transition-colors cursor-pointer"
             >
-              <Users className="w-4 h-4 text-[#4fae6a]" />
+              <Users className="w-4 h-4 text-[#10b981]" />
               <span>Создать группу</span>
             </button>
           </div>
@@ -242,20 +242,20 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
         >
           <div className="space-y-4">
             <div className="relative">
-              <Search className="w-4 h-4 text-[#708499] absolute left-3 top-3" />
+              <Search className="w-4 h-4 text-[#94a3b8] absolute left-3 top-3" />
               <input
                 type="text"
                 placeholder="Поиск по имени пользователя..."
                 value={userSearchQuery}
                 onChange={(e) => handleUserSearch(e.target.value)}
                 autoFocus
-                className="w-full pl-9 pr-3 py-2 bg-[#242f3d] border border-[#101921] rounded-xl text-sm text-white placeholder-[#708499] focus:outline-none focus:border-[#3390ec]"
+                className="w-full pl-9 pr-3 py-2 bg-[#17223b] border border-[#1e293b] rounded-xl text-sm text-[#f8fafc] placeholder-[#64748b] focus:outline-none focus:border-[#0066ff]"
               />
             </div>
 
             <div className="space-y-1 max-h-60 overflow-y-auto">
               {isSearchingUsers ? (
-                <div className="text-center py-4 text-xs text-[#708499]">Поиск пользователей...</div>
+                <div className="text-center py-4 text-xs text-[#94a3b8]">Поиск пользователей...</div>
               ) : foundUsers.length > 0 ? (
                 foundUsers.map((u) => {
                   const colors = getAvatarColors(u.username);
@@ -263,7 +263,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
                     <button
                       key={u.id}
                       onClick={() => handleStartDirectChat(u)}
-                      className="w-full p-2.5 rounded-xl hover:bg-[#202b36] flex items-center justify-between transition-colors text-left cursor-pointer"
+                      className="w-full p-2.5 rounded-xl hover:bg-[#1e293b] flex items-center justify-between transition-colors text-left cursor-pointer"
                     >
                       <div className="flex items-center gap-3">
                         <div
@@ -272,14 +272,14 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
                           {getInitials(u.username)}
                         </div>
                         <div>
-                          <p className="text-sm font-medium text-[#f5f5f5]">@{u.username}</p>
+                          <p className="text-sm font-medium text-[#f8fafc]">@{u.username}</p>
                         </div>
                       </div>
                     </button>
                   );
                 })
               ) : (
-                <div className="text-center py-6 text-xs text-[#708499]">
+                <div className="text-center py-6 text-xs text-[#94a3b8]">
                   {userSearchQuery ? 'Пользователь не найден' : 'Введите логин пользователя для начала диалога'}
                 </div>
               )}
@@ -311,7 +311,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
         >
           <div className="space-y-4">
             <div>
-              <label className="text-xs font-medium text-[#708499] block mb-1">
+              <label className="text-xs font-medium text-[#94a3b8] block mb-1">
                 Название группы
               </label>
               <input
@@ -325,14 +325,14 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
                   }
                 }}
                 autoFocus
-                className="w-full px-3 py-2 bg-[#242f3d] border border-[#101921] rounded-xl text-sm text-white placeholder-[#708499] focus:outline-none focus:border-[#3390ec]"
+                className="w-full px-3 py-2 bg-[#17223b] border border-[#1e293b] rounded-xl text-sm text-[#f8fafc] placeholder-[#64748b] focus:outline-none focus:border-[#0066ff]"
               />
             </div>
 
             {selectedGroupUsers.length > 0 && (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-[#708499]">
+                  <span className="text-xs font-medium text-[#94a3b8]">
                     Выбрано участников: {selectedGroupUsers.length}
                   </span>
                 </div>
@@ -340,7 +340,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
                   {selectedGroupUsers.map((u) => (
                     <span
                       key={u.id}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#2b5278] text-white text-xs font-medium"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0066ff]/20 text-[#0066ff] border border-[#0066ff]/30 text-xs font-medium"
                     >
                       <span>@{u.username}</span>
                       <button
@@ -357,11 +357,11 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
             )}
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-[#708499] block">
+              <label className="text-xs font-medium text-[#94a3b8] block">
                 Добавить участников:
               </label>
               <div className="relative">
-                <Search className="w-4 h-4 text-[#708499] absolute left-3 top-3 pointer-events-none" />
+                <Search className="w-4 h-4 text-[#94a3b8] absolute left-3 top-3 pointer-events-none" />
                 <input
                   type="text"
                   value={groupUserSearchQuery}
@@ -369,7 +369,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
                     setGroupUserSearchQuery(e.target.value);
                     loadGroupUsers(e.target.value);
                   }}
-                  className="w-full pl-9 pr-3 py-2 bg-[#242f3d] border border-[#101921] rounded-xl text-sm text-white placeholder-[#708499] focus:outline-none focus:border-[#3390ec]"
+                  className="w-full pl-9 pr-3 py-2 bg-[#17223b] border border-[#1e293b] rounded-xl text-sm text-[#f8fafc] placeholder-[#64748b] focus:outline-none focus:border-[#0066ff]"
                 />
               </div>
             </div>
@@ -377,7 +377,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
             {groupUserSearchQuery.trim() && (
               <div className="space-y-1 max-h-48 overflow-y-auto">
                 {isLoadingGroupUsers ? (
-                  <div className="text-center py-6 text-xs text-[#708499]">Поиск пользователей...</div>
+                  <div className="text-center py-6 text-xs text-[#94a3b8]">Поиск пользователей...</div>
                 ) : availableGroupUsers.length > 0 ? (
                   availableGroupUsers.map((u) => {
                     const isChecked = selectedGroupUsers.some((sel) => sel.id === u.id);
@@ -388,8 +388,8 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
                         onClick={() => toggleGroupUserSelection(u)}
                         className={`flex items-center justify-between p-2.5 rounded-xl cursor-pointer transition-all border ${
                           isChecked
-                            ? 'bg-[#202b36] border-[#3390ec]/40'
-                            : 'hover:bg-[#202b36]/60 border-transparent'
+                            ? 'bg-[#1e293b] border-[#0066ff]/40'
+                            : 'hover:bg-[#1e293b]/60 border-transparent'
                         }`}
                       >
                         <div className="flex items-center gap-3 min-w-0">
@@ -398,13 +398,13 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
                           >
                             {getInitials(u.username)}
                           </div>
-                          <p className="text-sm text-[#f5f5f5] font-medium truncate">@{u.username}</p>
+                          <p className="text-sm text-[#f8fafc] font-medium truncate">@{u.username}</p>
                         </div>
                         <div
                           className={`w-5 h-5 rounded-md flex items-center justify-center transition-all shrink-0 ${
                             isChecked
-                              ? 'bg-[#3390ec] text-white shadow-sm ring-2 ring-[#3390ec]/30'
-                              : 'border border-[#455768] bg-[#17212b]'
+                              ? 'bg-[#0066ff] text-white shadow-sm ring-2 ring-[#0066ff]/30'
+                              : 'border border-[#334155] bg-[#0f172a]'
                           }`}
                         >
                           {isChecked && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
@@ -413,7 +413,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
                     );
                   })
                 ) : (
-                  <div className="text-center py-6 text-xs text-[#708499]">
+                  <div className="text-center py-6 text-xs text-[#94a3b8]">
                     Пользователи не найдены
                   </div>
                 )}

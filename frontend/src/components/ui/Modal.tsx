@@ -55,17 +55,17 @@ export const Modal: React.FC<ModalProps> = ({
     >
       <div
         ref={modalRef}
-        className={`w-full ${maxWidthClasses[maxWidth]} bg-[#17212b] border border-[#101921] rounded-2xl shadow-2xl overflow-hidden flex flex-col transform transition-all animate-pop-in`}
+        className={`w-full ${maxWidthClasses[maxWidth]} bg-[#0f172a] border border-[#1e293b] rounded-2xl shadow-2xl shadow-black/60 overflow-hidden flex flex-col transform transition-all animate-pop-in`}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[#101921] bg-[#242f3d]/60">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#1e293b] bg-[#17223b]/70">
           <div>
-            <h3 className="text-base font-semibold text-white tracking-tight">{title}</h3>
-            {subtitle && <p className="text-xs text-[#708499] mt-0.5">{subtitle}</p>}
+            <h3 className="text-base font-semibold text-[#f8fafc] tracking-tight">{title}</h3>
+            {subtitle && <p className="text-xs text-[#94a3b8] mt-0.5">{subtitle}</p>}
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-full text-[#708499] hover:text-white hover:bg-[#17212b] transition-colors cursor-pointer"
+            className="p-1.5 rounded-full text-[#94a3b8] hover:text-white hover:bg-[#1e293b] transition-colors cursor-pointer"
             aria-label="Закрыть"
           >
             <X className="w-5 h-5" />
@@ -77,7 +77,7 @@ export const Modal: React.FC<ModalProps> = ({
 
         {/* Footer */}
         {footer && (
-          <div className="flex items-center justify-end gap-3 px-6 py-3.5 border-t border-[#101921] bg-[#121921]/60">
+          <div className="flex items-center justify-end gap-3 px-6 py-3.5 border-t border-[#1e293b] bg-[#0b101b]/70">
             {footer}
           </div>
         )}

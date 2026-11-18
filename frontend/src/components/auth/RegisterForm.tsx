@@ -124,12 +124,12 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess, onSwitchT
       </div>
 
       <div className="text-center pt-2">
-        <p className="text-xs text-[#708499]">
+        <p className="text-xs text-[#94a3b8]">
           Уже есть аккаунт?{' '}
           <button
             type="button"
             onClick={onSwitchToLogin}
-            className="text-[#3390ec] hover:text-[#2b7ec9] font-medium ml-1 cursor-pointer"
+            className="text-[#0066ff] hover:text-[#0052cc] font-medium ml-1 cursor-pointer"
           >
             Войти
           </button>

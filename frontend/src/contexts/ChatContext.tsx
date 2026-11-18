@@ -563,7 +563,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   : (enrichedMsg.senderUsername || 'Новое сообщение');
                 new Notification(title, {
                   body: enrichedMsg.content || 'Новое сообщение',
-                  icon: '/favicon.ico',
+                  icon: '/logo.png',
                 });
               } catch {}
             }

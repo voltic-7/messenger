@@ -19,7 +19,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   const renderStatus = () => {
     if (!isOutgoing) return null;
     if (message.status === 'sending') {
-      return <Clock className="w-3 h-3 text-[#6c98c6]" />;
+      return <Clock className="w-3 h-3 text-blue-200" />;
     }
     if (message.status === 'failed') {
       return (
@@ -30,7 +30,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             onRetry?.(message.id);
           }}
           title="Не удалось отправить. Нажмите, чтобы повторить"
-          className="inline-flex items-center gap-1 text-rose-400 hover:text-rose-300 transition-colors cursor-pointer pointer-events-auto select-none"
+          className="inline-flex items-center gap-1 text-rose-300 hover:text-rose-200 transition-colors cursor-pointer pointer-events-auto select-none"
         >
           <AlertCircle className="w-3.5 h-3.5 stroke-[2.5]" />
           <span className="text-[10px] underline font-medium">Повторить</span>
@@ -38,9 +38,9 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
       );
     }
     if (message.status === 'read' || message.isRead) {
-      return <CheckCheck className="w-3.5 h-3.5 text-[#4fae6a]" />;
+      return <CheckCheck className="w-3.5 h-3.5 text-emerald-300" />;
     }
-    return <Check className="w-3.5 h-3.5 text-[#6c98c6]" />;
+    return <Check className="w-3.5 h-3.5 text-blue-200" />;
   };
 
   const displayName = message.senderUsername || (showSenderHeader && !isOutgoing ? 'Участник' : '');
@@ -64,8 +64,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
       <div
         className={`relative max-w-[85%] sm:max-w-[70%] px-3.5 py-2 shadow-sm text-[14.5px] leading-relaxed transition-all duration-100 ${
           isOutgoing
-            ? 'bg-[#2b5278] text-white rounded-2xl bubble-tail-out'
-            : 'bg-[#182533] text-[#f5f5f5] rounded-2xl bubble-tail-in'
+            ? 'bg-gradient-to-r from-[#0066ff] to-[#0055eb] text-white rounded-2xl bubble-tail-out shadow-blue-900/20'
+            : 'bg-[#17223b] text-[#f8fafc] border border-[#1e293b]/70 rounded-2xl bubble-tail-in'
         } ${message.status === 'failed' ? 'border border-rose-500/50' : ''}`}
       >
         {showSenderHeader && !isOutgoing && displayName && (
@@ -78,7 +78,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
         )}
 
         {message.content === '[E2EE_KEY_UNAVAILABLE]' || message.content === '[Зашифрованное E2EE сообщение]' ? (
-          <div className="flex items-center gap-1.5 text-[12.5px] text-[#8ea4be] italic py-0.5 select-none pr-14">
+          <div className="flex items-center gap-1.5 text-[12.5px] text-[#94a3b8] italic py-0.5 select-none pr-14">
             <Lock className="w-3.5 h-3.5 text-amber-400/90 shrink-0" />
             <span>Сообщение отправлено до вашего вступления в группу</span>
           </div>
@@ -93,8 +93,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             message.status === 'failed'
               ? 'text-rose-400'
               : isOutgoing
-              ? 'text-[#6c98c6]'
-              : 'text-[#708499]'
+              ? 'text-blue-100/85'
+              : 'text-[#94a3b8]'
           }`}
         >
           <span title="E2EE зашифровано">{formatMessageTime(message.createdAt)}</span>

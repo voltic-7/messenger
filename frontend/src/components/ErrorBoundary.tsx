@@ -35,15 +35,15 @@ export class ErrorBoundary extends Component<Props, State> {
           <div className="w-16 h-16 rounded-full bg-rose-500/10 border border-rose-500/30 flex items-center justify-center text-rose-400 mb-4 shadow-xl">
             <AlertCircle className="w-8 h-8" />
           </div>
-          <h2 className="text-xl font-semibold text-[#f5f5f5] mb-2">
+          <h2 className="text-xl font-semibold text-[#f8fafc] mb-2">
             Что-то пошло не так
           </h2>
-          <p className="text-sm text-[#708499] max-w-sm text-center mb-6 leading-relaxed">
+          <p className="text-sm text-[#94a3b8] max-w-sm text-center mb-6 leading-relaxed">
             Произошла непредвиденная ошибка интерфейса. Пожалуйста, обновите страницу.
           </p>
           <button
             onClick={this.handleReload}
-            className="px-5 py-2.5 bg-[#3390ec] hover:bg-[#2b7ec9] text-white text-sm font-medium rounded-xl flex items-center gap-2 transition-colors cursor-pointer shadow-md"
+            className="px-5 py-2.5 bg-[#0066ff] hover:bg-[#0052cc] text-white text-sm font-medium rounded-xl flex items-center gap-2 transition-colors cursor-pointer shadow-md shadow-[#0066ff]/20"
           >
             <RefreshCw className="w-4 h-4" />
             <span>Обновить страницу</span>

@@ -7,7 +7,7 @@ export const MainLayout: React.FC = () => {
   const { activeChatId, selectChat } = useChat();
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#0e1621]">
+    <div className="flex h-screen w-screen overflow-hidden bg-[#0b0f19]">
       {/* 
         On mobile (<md):
         - Show Sidebar only when no chat is active
