@@ -5,6 +5,7 @@ import React, {
   useEffect,
   useCallback,
   useMemo,
+  useRef,
 } from 'react';
 import { Chat, Message, User, CreateChatPayload, EncryptedPayload } from '../types';
 import { api } from '../services/api';
@@ -28,7 +29,7 @@ interface ChatContextType {
   createDirectChat: (user: User) => Promise<Chat>;
   createGroupChat: (name: string, memberIds: string[]) => Promise<Chat>;
   addChatMembers: (chatId: string, userIds: string[]) => Promise<void>;
-  refreshChats: () => Promise<void>;
+  refreshChats: (silent?: boolean) => Promise<void>;
 }
 
 const ChatContext = createContext<ChatContextType | undefined>(undefined);
@@ -103,6 +104,14 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoadingChats, setIsLoadingChats] = useState<boolean>(true);
   const [isLoadingMessages, setIsLoadingMessages] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
+
+  // Persistent refs to avoid stale closures in WebSocket event listeners
+  const chatsRef = useRef<Chat[]>(chats);
+  chatsRef.current = chats;
+  const activeChatIdRef = useRef<string | null>(activeChatId);
+  activeChatIdRef.current = activeChatId;
+  const userRef = useRef<User | null>(user);
+  userRef.current = user;
 
   /**
    * Encrypt message content for network transport:
@@ -274,9 +283,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   // Load chats on authentication with decrypted lastMessage previews
-  const refreshChats = useCallback(async () => {
+  const refreshChats = useCallback(async (silent = false) => {
     if (!user) return;
-    setIsLoadingChats(true);
+    if (!silent) setIsLoadingChats(true);
     try {
       const fetchedChats = await api.getChats();
       const decryptedChats = await Promise.all(
@@ -303,9 +312,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setChats(decryptedChats);
     } catch (err) {
       console.error('Failed to load chats:', err);
-      setChats([]);
+      if (!silent) setChats([]);
     } finally {
-      setIsLoadingChats(false);
+      if (!silent) setIsLoadingChats(false);
     }
   }, [user, decryptMessageContent]);
 
@@ -402,8 +411,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const incomingChatId = incoming.chatId || incoming.chat_id;
       if (!incomingChatId) return;
 
-      const isCurrentChat = incomingChatId === activeChatId;
-      const targetChat = chats.find((c) => c.id === incomingChatId) || (isCurrentChat ? activeChat : null);
+      const currentActiveId = activeChatIdRef.current;
+      const isCurrentChat = incomingChatId === currentActiveId;
+      const currentChats = chatsRef.current;
+      const currentUser = userRef.current;
+      if (!currentUser) return;
+
+      const targetChat = currentChats.find((c) => c.id === incomingChatId) || (isCurrentChat ? activeChat : null);
       const rawContent = incoming.content || incoming.encryptedContent || '';
       const decryptedContent = await decryptMessageContent(rawContent);
 
@@ -411,8 +425,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         incoming,
         decryptedContent,
         rawContent,
-        user.id,
-        user.username,
+        currentUser.id,
+        currentUser.username,
         targetChat?.members,
         isCurrentChat
       );
@@ -432,8 +446,20 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setChats((prev) => {
         const chatExists = prev.some((c) => c.id === incomingChatId);
         if (!chatExists) {
-          refreshChats();
-          return prev;
+          refreshChats(true);
+          const isMsgGroup = incoming.isGroup ?? incoming.is_group ?? targetChat?.isGroup ?? false;
+          const optimisticChat: Chat = {
+            id: incomingChatId,
+            name: isMsgGroup
+              ? (incoming.chatName || incoming.chat_name || targetChat?.name || 'Групповой чат')
+              : (enrichedMsg.senderUsername || 'Собеседник'),
+            isGroup: isMsgGroup,
+            createdAt: incoming.createdAt || incoming.created_at || new Date().toISOString(),
+            lastMessage: enrichedMsg,
+            unreadCount: isCurrentChat ? 0 : 1,
+            members: targetChat?.members || [],
+          };
+          return [optimisticChat, ...prev];
         }
 
         return prev.map((c) => {
@@ -448,10 +474,14 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
       });
 
-      if (!enrichedMsg.isOutgoing && isCurrentChat) {
+      if (!enrichedMsg.isOutgoing) {
         playNotificationSound();
-        wsClient.send('chat.read', { chatId: incomingChatId, messageId: enrichedMsg.id });
-        api.markChatAsRead(incomingChatId, enrichedMsg.id).catch(() => {});
+        if (isCurrentChat) {
+          wsClient.send('chat.read', { chatId: incomingChatId, messageId: enrichedMsg.id });
+          api.markChatAsRead(incomingChatId, enrichedMsg.id).catch(() => {});
+        } else if (typeof document !== 'undefined' && document.hidden) {
+          document.title = '(1) Новое сообщение • Messenger';
+        }
       }
     };
 
@@ -459,31 +489,41 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const unsubNewMsg = wsClient.on<Message>('chat.new_message', handleIncomingMessage);
 
     const handleChatCreated = (createdChat: any) => {
-      if (!createdChat || !createdChat.id) return;
-      refreshChats();
+      if (!createdChat || (!createdChat.id && !createdChat.chatId)) return;
+      const isGroup = createdChat.isGroup ?? createdChat.is_group ?? false;
+      // Direct (1-on-1) chats are silent and hidden until the first message is actually sent
+      if (!isGroup) return;
+
+      playNotificationSound();
+      refreshChats(true);
     };
     const unsubChatCreated = wsClient.on('chat.created', handleChatCreated);
 
     const handleMembersUpdated = (payload: any) => {
-      if (!payload || !payload.chatId) return;
+      if (!payload || (!payload.chatId && !payload.chat_id)) return;
+      const cId = payload.chatId || payload.chat_id;
       if (payload.members) {
         setChats((prev) =>
           prev.map((c) =>
-            c.id === payload.chatId ? { ...c, members: payload.members } : c
+            c.id === cId ? { ...c, members: payload.members } : c
           )
         );
       }
-      refreshChats();
+      refreshChats(true);
     };
     const unsubMembersUpdated = wsClient.on('chat.members_updated', handleMembersUpdated);
 
     const handleKeysSynced = async (payload: any) => {
       const targetChatId = payload?.chatId || payload?.chat_id;
       if (!targetChatId) return;
+      const currentUser = userRef.current;
+      if (!currentUser) return;
 
       try {
         const rawMsgs = await api.getMessages(targetChatId);
-        const targetChat = chats.find((c) => c.id === targetChatId) || (activeChatId === targetChatId ? activeChat : null);
+        const currentChats = chatsRef.current;
+        const currentActiveId = activeChatIdRef.current;
+        const targetChat = currentChats.find((c) => c.id === targetChatId) || (currentActiveId === targetChatId ? activeChat : null);
         const processed = await Promise.all(
           rawMsgs.map(async (m) => {
             const rawContent = m.encryptedContent || m.content || '';
@@ -492,10 +532,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               m,
               decryptedContent,
               rawContent,
-              user.id,
-              user.username,
+              currentUser.id,
+              currentUser.username,
               targetChat?.members,
-              targetChatId === activeChatId
+              targetChatId === currentActiveId
             );
           })
         );
@@ -588,6 +628,50 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
     const unsubErr = wsClient.on('error', handleWsError);
 
+    // Auto-sync when WebSocket reconnects
+    const unsubConnChange = wsClient.onConnectionChange((connected) => {
+      if (connected) {
+        refreshChats(true);
+        const currentActiveId = activeChatIdRef.current;
+        if (currentActiveId) {
+          api.getMessages(currentActiveId)
+            .then(async (rawMsgs) => {
+              const currentUser = userRef.current;
+              if (!currentUser) return;
+              const currentChats = chatsRef.current;
+              const targetChat = currentChats.find((c) => c.id === currentActiveId);
+              const processed = await Promise.all(
+                rawMsgs.map(async (m) => {
+                  const rawContent = m.encryptedContent || m.content || '';
+                  const decryptedContent = await decryptMessageContent(rawContent);
+                  return enrichMessage(
+                    m,
+                    decryptedContent,
+                    rawContent,
+                    currentUser.id,
+                    currentUser.username,
+                    targetChat?.members,
+                    true
+                  );
+                })
+              );
+              setMessagesMap((prev) => ({
+                ...prev,
+                [currentActiveId]: processed,
+              }));
+            })
+            .catch(() => {});
+        }
+      }
+    });
+
+    const handleVisibilityChange = () => {
+      if (!document.hidden) {
+        document.title = 'Messenger';
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
     return () => {
       unsubMsg();
       unsubNewMsg();
@@ -599,8 +683,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       unsubRead2();
       unsubKeysSynced();
       unsubErr();
+      unsubConnChange();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [user, activeChatId, decryptMessageContent, refreshChats]);
+  }, [user, decryptMessageContent, refreshChats]);
 
   const sendMessage = useCallback(
     async (content: string) => {

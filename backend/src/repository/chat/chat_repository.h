@@ -25,6 +25,7 @@ namespace database {
         std::string lastMessageContent;
         std::string lastMessageCreatedAt;
         bool lastMessageIsRead{false};
+        int unreadCount{0};
     };
 
     class ChatRepository {

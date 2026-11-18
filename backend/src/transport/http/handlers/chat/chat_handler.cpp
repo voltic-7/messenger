@@ -57,7 +57,8 @@ namespace transport::http {
                         item["name"] = c.name;
                         item["createdAt"] = c.createdAt;
                         item["created_at"] = c.createdAt;
-                        item["unreadCount"] = 0;
+                        item["unreadCount"] = c.unreadCount;
+                        item["unread_count"] = c.unreadCount;
 
                         json members = json::array();
                         for (const auto& m : c.members) {
@@ -317,6 +318,7 @@ namespace transport::http {
                     res["created_at"] = createdAt;
 
                     if (wsManager) {
+                        bool isGroupChat = chatService.isGroupChat(chatId);
                         auto memberIds = chatService.getChatMemberIds(chatId);
                         json outgoingWs;
                         outgoingWs["type"] = "message";
@@ -325,6 +327,8 @@ namespace transport::http {
                             {"message_id", msgId},
                             {"chatId", chatId},
                             {"chat_id", chatId},
+                            {"isGroup", isGroupChat},
+                            {"is_group", isGroupChat},
                             {"senderId", currentUserId},
                             {"from_user_id", currentUserId},
                             {"senderUsername", senderUsername},

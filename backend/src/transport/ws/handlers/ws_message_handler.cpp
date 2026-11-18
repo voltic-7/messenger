@@ -159,6 +159,7 @@ namespace transport::ws {
 
                 std::string savedMsgId = messageRepo_.saveMessage(effectiveSenderId, chatId, text);
 
+                bool isGroupChat = chatRepo_ ? chatRepo_->isGroup(chatId) : false;
                 std::string createdAt = currentUtcIsoTimestamp();
                 json outgoingJson;
                 outgoingJson["type"] = (type == "chat.send_message") ? "chat.new_message" : "message";
@@ -167,6 +168,8 @@ namespace transport::ws {
                     {"message_id", savedMsgId},
                     {"chatId", chatId},
                     {"chat_id", chatId},
+                    {"isGroup", isGroupChat},
+                    {"is_group", isGroupChat},
                     {"senderId", effectiveSenderId},
                     {"from_user_id", effectiveSenderId},
                     {"senderUsername", senderUsername},
@@ -177,15 +180,15 @@ namespace transport::ws {
                     {"created_at", createdAt}
                 };
 
-                if (!recipientId.empty()) {
-                    connectionManager_.sendToUser(recipientId, outgoingJson.dump());
-                } else if (chatRepo_ && !chatId.empty()) {
+                if (chatRepo_ && !chatId.empty()) {
                     auto members = chatRepo_->getChatMemberIds(chatId);
                     for (const auto& memberId : members) {
                         if (memberId != effectiveSenderId) {
                             connectionManager_.sendToUser(memberId, outgoingJson.dump());
                         }
                     }
+                } else if (!recipientId.empty()) {
+                    connectionManager_.sendToUser(recipientId, outgoingJson.dump());
                 }
 
                 json ack;

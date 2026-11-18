@@ -118,7 +118,8 @@ namespace database {
                 "       lm.id::text AS last_msg_id, lm.sender_id::text AS last_msg_sender_id, "
                 "       COALESCE(lmu.username, '') AS last_msg_username, "
                 "       lm.content AS last_msg_content, lm.created_at::text AS last_msg_created_at, "
-                "       COALESCE(lm.is_read, FALSE) AS last_msg_is_read "
+                "       COALESCE(lm.is_read, FALSE) AS last_msg_is_read, "
+                "       COALESCE(unread.cnt, 0) AS unread_count "
                 "FROM chats c "
                 "JOIN chat_members cm ON c.id = cm.chat_id "
                 "LEFT JOIN LATERAL ( "
@@ -129,9 +130,16 @@ namespace database {
                 "    LIMIT 1 "
                 ") lm ON TRUE "
                 "LEFT JOIN users lmu ON lm.sender_id = lmu.id "
-                "WHERE cm.user_id::text = $1 "
+                "LEFT JOIN LATERAL ( "
+                "    SELECT COUNT(*)::int AS cnt "
+                "    FROM messages um "
+                "    WHERE um.chat_id = c.id "
+                "      AND (um.sender_id != $1::uuid OR um.sender_id IS NULL) "
+                "      AND um.is_read = FALSE "
+                ") unread ON TRUE "
+                "WHERE cm.user_id = $1::uuid "
                 "  AND (c.is_group = TRUE OR lm.id IS NOT NULL) "
-                "ORDER BY c.created_at DESC;";
+                "ORDER BY COALESCE(lm.created_at, c.created_at) DESC;";
 
             auto chatRows = txn.exec_params(chatQuery, userId);
             std::unordered_map<std::string, size_t> chatIdToIndex;
@@ -142,6 +150,7 @@ namespace database {
                 chat.isGroup = row["is_group"].as<bool>();
                 chat.name = row["name"].is_null() ? "" : row["name"].as<std::string>();
                 chat.createdAt = row["created_at"].is_null() ? "" : row["created_at"].as<std::string>();
+                chat.unreadCount = row["unread_count"].is_null() ? 0 : row["unread_count"].as<int>();
 
                 if (!row["last_msg_id"].is_null()) {
                     chat.lastMessageId = row["last_msg_id"].as<std::string>();
@@ -164,7 +173,7 @@ namespace database {
                     "WHERE cm.chat_id IN ( "
                     "    SELECT c.id FROM chats c "
                     "    JOIN chat_members cm2 ON c.id = cm2.chat_id "
-                    "    WHERE cm2.user_id::text = $1 "
+                    "    WHERE cm2.user_id = $1::uuid "
                     "      AND (c.is_group = TRUE OR EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.id)) "
                     ") "
                     "ORDER BY cm.joined_at ASC;";
