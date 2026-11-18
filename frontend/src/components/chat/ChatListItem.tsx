@@ -1,8 +1,9 @@
 import React from 'react';
 import { Chat } from '../../types';
 import { getInitials, getAvatarColors, formatMessageTime, truncate } from '../../utils/formatters';
-import { Users, Check, CheckCheck } from 'lucide-react';
+import { Users, Check, CheckCheck, BellOff } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { useChat } from '../../contexts/ChatContext';
 
 interface ChatListItemProps {
   chat: Chat;
@@ -18,6 +19,8 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
   currentUserId,
 }) => {
   const { user } = useAuth();
+  const { isChatMuted } = useChat();
+  const isMuted = isChatMuted(chat.id);
   const members = chat.members || [];
   const otherMember = members.find((m) => m.id !== currentUserId) || members[0];
   const displayName = chat.isGroup
@@ -58,13 +61,18 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
       <div className="flex-1 min-w-0 flex flex-col justify-center">
         {/* Top row: Title + Time */}
         <div className="flex items-center justify-between mb-0.5">
-          <h4
-            className={`text-[15px] font-medium truncate ${
-              isActive ? 'text-white' : 'text-[#f5f5f5]'
-            }`}
-          >
-            {displayName}
-          </h4>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <h4
+              className={`text-[15px] font-medium truncate ${
+                isActive ? 'text-white' : 'text-[#f5f5f5]'
+              }`}
+            >
+              {displayName}
+            </h4>
+            {isMuted && (
+              <BellOff className="w-3.5 h-3.5 text-[#708499] shrink-0" />
+            )}
+          </div>
           <span
             className={`text-[12px] shrink-0 ml-2 ${
               isActive ? 'text-white/80' : 'text-[#708499]'
@@ -110,7 +118,7 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
           {!!chat.unreadCount && chat.unreadCount > 0 && (
             <span
               className={`shrink-0 min-w-5 h-5 px-1.5 text-white text-[11px] font-bold rounded-full flex items-center justify-center ${
-                isActive ? 'bg-[#3390ec]' : 'bg-[#3390ec]'
+                isMuted ? 'bg-[#708499]/80' : 'bg-[#3390ec]'
               }`}
             >
               {chat.unreadCount}

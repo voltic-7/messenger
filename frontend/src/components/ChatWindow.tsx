@@ -16,6 +16,8 @@ import {
   Send,
   UserPlus,
   Check,
+  Bell,
+  BellOff,
 } from 'lucide-react';
 import { Modal } from './ui/Modal';
 import { Button } from './ui/Button';
@@ -33,11 +35,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
     retryMessage,
     isLoadingMessages,
     addChatMembers,
+    isChatMuted,
+    toggleChatNotifications,
   } = useChat();
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+  const isMuted = activeChat ? isChatMuted(activeChat.id) : false;
+  const notificationsEnabled = !isMuted;
   const [showMenuDropdown, setShowMenuDropdown] = useState(false);
   const [messageSearch, setMessageSearch] = useState('');
   const [isSearchingInChat, setIsSearchingInChat] = useState(false);
@@ -177,6 +182,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
             <div className="min-w-0">
               <h3 className="text-[15px] font-medium text-[#f5f5f5] group-hover:text-white truncate leading-tight flex items-center gap-1.5">
                 <span>{displayName}</span>
+                {isMuted && (
+                  <span title="Уведомления отключены" className="inline-flex">
+                    <BellOff className="w-3.5 h-3.5 text-[#708499] shrink-0" />
+                  </span>
+                )}
               </h3>
               <p className="text-[12px] truncate leading-tight">
                 {activeChat.isGroup ? (
@@ -241,6 +251,27 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
                     <span>Добавить участников</span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (activeChat) toggleChatNotifications(activeChat.id);
+                    setShowMenuDropdown(false);
+                  }}
+                  className="w-full px-4 py-3 rounded-lg text-left text-sm font-medium text-[#f5f5f5] hover:bg-[#17212b] active:bg-[#121921] flex items-center gap-3 transition-colors cursor-pointer select-none"
+                >
+                  {isMuted ? (
+                    <>
+                      <Bell className="w-4 h-4 text-[#4fae6a] shrink-0" />
+                      <span>Включить звук</span>
+                    </>
+                  ) : (
+                    <>
+                      <BellOff className="w-4 h-4 text-[#708499] shrink-0" />
+                      <span>Отключить звук</span>
+                    </>
+                  )}
+                </button>
                 <button
                   type="button"
                   onClick={(e) => {
@@ -351,10 +382,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setNotificationsEnabled(!notificationsEnabled)}
+                  onClick={() => activeChat && toggleChatNotifications(activeChat.id)}
                   className={`w-11 h-6 flex items-center rounded-full p-1 cursor-pointer transition-colors ${
                     notificationsEnabled ? 'bg-[#3390ec]' : 'bg-[#17212b]'
                   }`}
+                  title={notificationsEnabled ? 'Отключить звук' : 'Включить звук'}
                 >
                   <div
                     className={`bg-white w-4 h-4 rounded-full shadow-md transform transition-transform ${

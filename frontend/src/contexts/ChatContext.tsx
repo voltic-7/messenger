@@ -30,6 +30,8 @@ interface ChatContextType {
   createGroupChat: (name: string, memberIds: string[]) => Promise<Chat>;
   addChatMembers: (chatId: string, userIds: string[]) => Promise<void>;
   refreshChats: (silent?: boolean) => Promise<void>;
+  isChatMuted: (chatId: string) => boolean;
+  toggleChatNotifications: (chatId: string) => void;
 }
 
 const ChatContext = createContext<ChatContextType | undefined>(undefined);
@@ -104,6 +106,76 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoadingChats, setIsLoadingChats] = useState<boolean>(true);
   const [isLoadingMessages, setIsLoadingMessages] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
+
+  // Persistent muted chats set loaded from localStorage
+  const [mutedChatIds, setMutedChatIds] = useState<Set<string>>(() => {
+    try {
+      if (typeof window !== 'undefined' && user?.id) {
+        const stored = localStorage.getItem(`messenger_muted_chats_${user.id}`);
+        if (stored) {
+          return new Set(JSON.parse(stored));
+        }
+      }
+    } catch {}
+    return new Set<string>();
+  });
+
+  useEffect(() => {
+    if (!user?.id) {
+      setMutedChatIds(new Set());
+      return;
+    }
+    try {
+      const stored = localStorage.getItem(`messenger_muted_chats_${user.id}`);
+      if (stored) {
+        setMutedChatIds(new Set(JSON.parse(stored)));
+      } else {
+        setMutedChatIds(new Set());
+      }
+    } catch {
+      setMutedChatIds(new Set());
+    }
+  }, [user?.id]);
+
+  const mutedChatIdsRef = useRef<Set<string>>(mutedChatIds);
+  mutedChatIdsRef.current = mutedChatIds;
+
+  const isChatMuted = useCallback(
+    (chatId: string) => {
+      return mutedChatIds.has(chatId);
+    },
+    [mutedChatIds]
+  );
+
+  const toggleChatNotifications = useCallback(
+    (chatId: string) => {
+      setMutedChatIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(chatId)) {
+          next.delete(chatId);
+          if (
+            typeof window !== 'undefined' &&
+            'Notification' in window &&
+            Notification.permission === 'default'
+          ) {
+            Notification.requestPermission().catch(() => {});
+          }
+        } else {
+          next.add(chatId);
+        }
+        if (user?.id) {
+          try {
+            localStorage.setItem(
+              `messenger_muted_chats_${user.id}`,
+              JSON.stringify(Array.from(next))
+            );
+          } catch {}
+        }
+        return next;
+      });
+    },
+    [user?.id]
+  );
 
   // Persistent refs to avoid stale closures in WebSocket event listeners
   const chatsRef = useRef<Chat[]>(chats);
@@ -475,12 +547,31 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
 
       if (!enrichedMsg.isOutgoing) {
-        playNotificationSound();
+        const isMuted = mutedChatIdsRef.current.has(incomingChatId);
+        if (!isMuted) {
+          playNotificationSound();
+          if (typeof document !== 'undefined' && document.hidden) {
+            document.title = '(1) Новое сообщение • Messenger';
+            if (
+              typeof window !== 'undefined' &&
+              'Notification' in window &&
+              Notification.permission === 'granted'
+            ) {
+              try {
+                const title = targetChat?.isGroup
+                  ? `${enrichedMsg.senderUsername || 'Участник'} в «${targetChat.name || 'группе'}»`
+                  : (enrichedMsg.senderUsername || 'Новое сообщение');
+                new Notification(title, {
+                  body: enrichedMsg.content || 'Новое сообщение',
+                  icon: '/favicon.ico',
+                });
+              } catch {}
+            }
+          }
+        }
         if (isCurrentChat) {
           wsClient.send('chat.read', { chatId: incomingChatId, messageId: enrichedMsg.id });
           api.markChatAsRead(incomingChatId, enrichedMsg.id).catch(() => {});
-        } else if (typeof document !== 'undefined' && document.hidden) {
-          document.title = '(1) Новое сообщение • Messenger';
         }
       }
     };
@@ -494,7 +585,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Direct (1-on-1) chats are silent and hidden until the first message is actually sent
       if (!isGroup) return;
 
-      playNotificationSound();
+      const chatId = createdChat.id || createdChat.chatId || createdChat.chat_id;
+      if (!chatId || !mutedChatIdsRef.current.has(chatId)) {
+        playNotificationSound();
+      }
       refreshChats(true);
     };
     const unsubChatCreated = wsClient.on('chat.created', handleChatCreated);
@@ -1123,6 +1217,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         createGroupChat,
         addChatMembers,
         refreshChats,
+        isChatMuted,
+        toggleChatNotifications,
       }}
     >
       {children}
