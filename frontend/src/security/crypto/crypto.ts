@@ -2,6 +2,11 @@ import { EncryptedPayload, KeyPairData } from '../../types';
 
 function getCryptoSubtle(): SubtleCrypto {
   const c = typeof globalThis !== 'undefined' && globalThis.crypto ? globalThis.crypto : (window as any).crypto;
+  if (!c || !c.subtle) {
+    throw new Error(
+      'Web Crypto API (crypto.subtle) недоступен. Браузер блокирует шифрование в небезопасном контексте (HTTP по IP локальной сети). Используйте HTTPS или добавьте адрес в доверенные (chrome://flags/#unsafely-treat-insecure-origin-as-secure).'
+    );
+  }
   return c.subtle;
 }
 

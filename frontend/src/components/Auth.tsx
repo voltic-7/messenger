@@ -7,8 +7,8 @@ export const Auth: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'login' | 'register'>('login');
 
   return (
-    <div className="min-h-screen min-h-[100dvh] w-full flex items-center justify-center p-3 sm:p-6 messenger-wallpaper select-none safe-top safe-bottom">
-      <div className="relative w-full max-w-md">
+    <div className="h-screen h-[100dvh] w-full overflow-y-auto flex flex-col messenger-wallpaper select-none safe-top safe-bottom">
+      <div className="my-auto w-full max-w-md mx-auto p-3 sm:p-6">
         {/* Auth Card */}
         <div className="bg-[#0f172a] rounded-2xl sm:rounded-3xl p-5 sm:p-8 shadow-2xl shadow-black/60 border border-[#1e293b]">
           {/* Logo & Header */}

@@ -76,7 +76,7 @@ export const Modal: React.FC<ModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="px-5 sm:px-6 py-4 sm:py-5 overflow-y-auto max-h-[65dvh] sm:max-h-[70vh]">{children}</div>
+        <div className="flex-1 min-h-0 px-5 sm:px-6 py-4 sm:py-5 overflow-y-auto max-h-[65dvh] sm:max-h-[70vh]">{children}</div>
 
         {/* Footer */}
         {footer && (
