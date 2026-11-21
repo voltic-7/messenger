@@ -172,7 +172,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-1 space-y-0.5">
+      <div className="flex-1 overflow-y-auto p-1 space-y-0.5 pb-24">
         {isLoadingChats && displayedChats.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-48 text-[#94a3b8] text-xs">
             <div className="animate-spin w-6 h-6 border-2 border-[#0066ff] border-t-transparent rounded-full mb-2" />
