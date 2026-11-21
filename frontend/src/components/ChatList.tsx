@@ -141,11 +141,12 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
 
   return (
     <div className="flex flex-col h-full bg-[#0f172a] relative select-none">
-      <div className="p-2.5 pb-1 flex items-center gap-2">
+      <div className="p-2.5 pb-1 pt-[max(0.625rem,env(safe-area-inset-top,0px))] flex items-center gap-2">
         <button
           onClick={onOpenDrawer}
-          className="p-2 text-[#94a3b8] hover:text-[#f8fafc] hover:bg-[#1e293b] rounded-full transition-colors cursor-pointer shrink-0"
+          className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[#94a3b8] hover:text-[#f8fafc] hover:bg-[#1e293b] rounded-full transition-colors cursor-pointer shrink-0"
           title="Меню"
+          aria-label="Меню профиля"
         >
           <Menu className="w-5 h-5" />
         </button>
@@ -157,14 +158,15 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
             placeholder="Поиск"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full h-9 pl-9 pr-8 bg-[#17223b] text-[14px] text-[#f8fafc] placeholder-[#64748b] rounded-full focus:outline-none focus:bg-[#0b101b] focus:ring-1 focus:ring-[#0066ff] border border-[#1e293b] transition-all"
+            className="w-full h-10 pl-9 pr-9 bg-[#17223b] text-[16px] sm:text-[14px] text-[#f8fafc] placeholder-[#64748b] rounded-full focus:outline-none focus:bg-[#0b101b] focus:ring-1 focus:ring-[#0066ff] border border-[#1e293b] transition-all"
           />
           {searchQuery && (
             <button
               onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 p-1 text-[#94a3b8] hover:text-white rounded-full cursor-pointer"
+              className="absolute right-2.5 p-1.5 text-[#94a3b8] hover:text-white rounded-full cursor-pointer"
+              aria-label="Очистить поиск"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-4 h-4" />
             </button>
           )}
         </div>
@@ -200,25 +202,25 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
         )}
       </div>
 
-      <div className="absolute bottom-5 right-5 z-20">
+      <div className="absolute bottom-[max(1.25rem,env(safe-area-inset-bottom,1.25rem))] right-5 z-20">
         {showFabMenu && (
-          <div className="absolute bottom-16 right-0 w-48 bg-[#17223b] border border-[#1e293b] rounded-2xl shadow-2xl py-1.5 mb-1 z-30 animate-pop-in">
+          <div className="absolute bottom-16 right-0 w-52 bg-[#17223b] border border-[#1e293b] rounded-2xl shadow-2xl py-1.5 mb-1 z-30 animate-pop-in">
             <button
               onClick={() => {
                 setShowFabMenu(false);
                 setShowNewChatModal(true);
                 handleUserSearch('');
               }}
-              className="w-full px-3.5 py-2.5 text-left text-sm text-[#f8fafc] hover:bg-[#0f172a] flex items-center gap-2.5 transition-colors cursor-pointer"
+              className="w-full px-4 py-3 text-left text-sm font-medium text-[#f8fafc] hover:bg-[#0f172a] active:bg-[#0b101b] flex items-center gap-3 transition-colors cursor-pointer select-none"
             >
-              <UserPlus className="w-4 h-4 text-[#0066ff]" />
+              <UserPlus className="w-4 h-4 text-[#0066ff] shrink-0" />
               <span>Новый диалог</span>
             </button>
             <button
               onClick={handleOpenNewGroupModal}
-              className="w-full px-3.5 py-2.5 text-left text-sm text-[#f8fafc] hover:bg-[#0f172a] flex items-center gap-2.5 transition-colors cursor-pointer"
+              className="w-full px-4 py-3 text-left text-sm font-medium text-[#f8fafc] hover:bg-[#0f172a] active:bg-[#0b101b] flex items-center gap-3 transition-colors cursor-pointer select-none"
             >
-              <Users className="w-4 h-4 text-[#10b981]" />
+              <Users className="w-4 h-4 text-[#10b981] shrink-0" />
               <span>Создать группу</span>
             </button>
           </div>
@@ -228,6 +230,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
           onClick={() => setShowFabMenu(!showFabMenu)}
           className="w-13 h-13 rounded-full tg-fab text-white flex items-center justify-center shadow-lg cursor-pointer"
           title="Написать сообщение"
+          aria-label="Написать сообщение"
         >
           {showFabMenu ? <X className="w-6 h-6" /> : <Edit3 className="w-5 h-5 ml-0.5" />}
         </button>
@@ -249,7 +252,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
                 value={userSearchQuery}
                 onChange={(e) => handleUserSearch(e.target.value)}
                 autoFocus
-                className="w-full pl-9 pr-3 py-2 bg-[#17223b] border border-[#1e293b] rounded-xl text-sm text-[#f8fafc] placeholder-[#64748b] focus:outline-none focus:border-[#0066ff]"
+                className="w-full pl-9 pr-3 py-2 bg-[#17223b] border border-[#1e293b] rounded-xl text-[16px] sm:text-sm text-[#f8fafc] placeholder-[#64748b] focus:outline-none focus:border-[#0066ff]"
               />
             </div>
 
@@ -325,7 +328,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
                   }
                 }}
                 autoFocus
-                className="w-full px-3 py-2 bg-[#17223b] border border-[#1e293b] rounded-xl text-sm text-[#f8fafc] placeholder-[#64748b] focus:outline-none focus:border-[#0066ff]"
+                className="w-full px-3 py-2 bg-[#17223b] border border-[#1e293b] rounded-xl text-[16px] sm:text-sm text-[#f8fafc] placeholder-[#64748b] focus:outline-none focus:border-[#0066ff]"
               />
             </div>
 
@@ -369,7 +372,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
                     setGroupUserSearchQuery(e.target.value);
                     loadGroupUsers(e.target.value);
                   }}
-                  className="w-full pl-9 pr-3 py-2 bg-[#17223b] border border-[#1e293b] rounded-xl text-sm text-[#f8fafc] placeholder-[#64748b] focus:outline-none focus:border-[#0066ff]"
+                  className="w-full pl-9 pr-3 py-2 bg-[#17223b] border border-[#1e293b] rounded-xl text-[16px] sm:text-sm text-[#f8fafc] placeholder-[#64748b] focus:outline-none focus:border-[#0066ff]"
                 />
               </div>
             </div>

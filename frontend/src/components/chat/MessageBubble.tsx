@@ -62,7 +62,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
       )}
 
       <div
-        className={`relative max-w-[85%] sm:max-w-[70%] px-3.5 py-2 shadow-sm text-[14.5px] leading-relaxed transition-all duration-100 ${
+        className={`relative max-w-[88%] sm:max-w-[78%] md:max-w-[70%] lg:max-w-[65%] px-3.5 py-2 shadow-sm text-[14px] sm:text-[14.5px] leading-relaxed transition-all duration-100 ${
           isOutgoing
             ? 'bg-gradient-to-r from-[#0066ff] to-[#0055eb] text-white rounded-2xl bubble-tail-out shadow-blue-900/20'
             : 'bg-[#17223b] text-[#f8fafc] border border-[#1e293b]/70 rounded-2xl bubble-tail-in'

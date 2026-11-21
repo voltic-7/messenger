@@ -42,10 +42,10 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
   return (
     <button
       onClick={onClick}
-      className={`w-full text-left px-3.5 py-2.5 rounded-xl flex items-center gap-3 transition-colors duration-100 cursor-pointer select-none group ${
+      className={`w-full text-left px-3.5 py-2.5 rounded-xl flex items-center gap-3 transition-colors duration-100 cursor-pointer select-none group active:scale-[0.99] ${
         isActive
           ? 'bg-[#0066ff]/15 border-l-2 border-[#0066ff] text-white'
-          : 'hover:bg-[#131d30] text-[#f8fafc]'
+          : 'hover:bg-[#131d30] active:bg-[#17223b] text-[#f8fafc]'
       }`}
     >
       {/* Avatar */}
