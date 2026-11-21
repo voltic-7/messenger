@@ -40,6 +40,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
   } = useChat();
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const isMuted = activeChat ? isChatMuted(activeChat.id) : false;
   const notificationsEnabled = !isMuted;
@@ -54,12 +55,18 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
   const [isLoadingAddUsers, setIsLoadingAddUsers] = useState(false);
   const [isSubmittingAddMembers, setIsSubmittingAddMembers] = useState(false);
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  const scrollToBottom = (smooth: boolean = false) => {
+    const el = messagesContainerRef.current;
+    if (el) {
+      el.scrollTo({
+        top: el.scrollHeight,
+        behavior: smooth ? 'smooth' : 'auto',
+      });
+    }
   };
 
   useEffect(() => {
-    scrollToBottom();
+    scrollToBottom(false);
   }, [messages]);
 
   useEffect(() => {
@@ -154,7 +161,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
 
   return (
     <div className="flex-1 flex flex-col h-full bg-[#0b0f19] overflow-hidden select-none">
-      <div className="min-h-[3.5rem] sm:min-h-[4rem] px-3 sm:px-4 bg-[#0f172a] border-b border-[#1e293b] flex items-center justify-between z-20 shrink-0 relative pt-[env(safe-area-inset-top,0px)] pb-1 sm:pb-0">
+      <div className="h-14 sm:h-16 px-3 sm:px-4 bg-[#0f172a] border-b border-[#1e293b] flex items-center justify-between z-20 shrink-0 sticky top-0">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           {onBack && (
             <button
@@ -320,7 +327,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto messenger-wallpaper px-2 sm:px-4 py-3 flex flex-col">
+      <div ref={messagesContainerRef} className="flex-1 overflow-y-auto messenger-wallpaper px-2 sm:px-4 py-3 flex flex-col">
         <div className="max-w-4xl mx-auto w-full flex-1 flex flex-col min-h-0">
           <div className="flex justify-center my-2 select-none sticky top-1 z-0 pointer-events-none">
             <span className="tg-date-badge text-[12px] font-medium px-3 py-1 rounded-full shadow-sm pointer-events-none">

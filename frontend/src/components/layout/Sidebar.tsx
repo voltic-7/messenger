@@ -20,6 +20,20 @@ export const Sidebar: React.FC<SidebarProps> = ({ onChatSelected }) => {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
 
+  // Close drawer if user presses back on phone
+  React.useEffect(() => {
+    if (isDrawerOpen) {
+      window.history.pushState({ app: 'messenger', view: 'drawer' }, '');
+      const handleDrawerPop = () => {
+        setIsDrawerOpen(false);
+      };
+      window.addEventListener('popstate', handleDrawerPop, { once: true });
+      return () => {
+        window.removeEventListener('popstate', handleDrawerPop);
+      };
+    }
+  }, [isDrawerOpen]);
+
   const colors = getAvatarColors(user?.username);
 
   return (

@@ -202,7 +202,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
         )}
       </div>
 
-      <div className="absolute bottom-[max(1.25rem,env(safe-area-inset-bottom,1.25rem))] right-5 z-20">
+      <div className="absolute bottom-6 right-5 z-20">
         {showFabMenu && (
           <div className="absolute bottom-16 right-0 w-52 bg-[#17223b] border border-[#1e293b] rounded-2xl shadow-2xl py-1.5 mb-1 z-30 animate-pop-in">
             <button

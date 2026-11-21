@@ -75,11 +75,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setToken(savedToken);
             api.setToken(savedToken);
           }
-          await initCryptoForUser(parsedUser.username);
+          try {
+            await initCryptoForUser(parsedUser.username);
+          } catch (cryptoErr) {
+            console.warn('Crypto init notice during session restore:', cryptoErr);
+          }
           wsClient.connect(savedToken);
         } catch (err) {
           console.error('Session restoration failed:', err);
-          logout();
+          if (!savedToken) {
+            logout();
+          }
         }
       }
       if (isMounted) {
