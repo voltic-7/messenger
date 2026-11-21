@@ -97,9 +97,9 @@ services:
         VITE_WS_URL: ${VITE_WS_URL:-}
     container_name: messenger_frontend
     restart: unless-stopped
-    ports:
-      - "${FRONTEND_PORT:-80}:80"
-      - "${FRONTEND_SSL_PORT:-443}:443"
+    #ports:
+      #- "${FRONTEND_PORT:-80}:80"
+      #- "${FRONTEND_SSL_PORT:-443}:443"
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/ || exit 1"]
       interval: 15s
