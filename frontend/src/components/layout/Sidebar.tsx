@@ -23,7 +23,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onChatSelected }) => {
   const colors = getAvatarColors(user?.username);
 
   return (
-    <aside className="w-full md:w-80 lg:w-[380px] h-full flex flex-col bg-[#0f172a] border-r border-[#1e293b] z-20 shrink-0 select-none">
+    <aside className="w-full h-full flex flex-col bg-[#0f172a] border-r border-[#1e293b] z-20 select-none">
       <div className="flex-1 overflow-hidden flex flex-col">
         <ChatList
           onChatSelected={onChatSelected}
@@ -38,7 +38,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onChatSelected }) => {
             onClick={() => setIsDrawerOpen(false)}
           />
 
-          <div className="relative w-72 max-w-[80vw] h-full bg-[#0f172a] border-r border-[#1e293b] shadow-2xl flex flex-col z-50 animate-drawer-in select-none">
+          <div className="relative w-72 max-w-[85vw] h-full bg-[#0f172a] border-r border-[#1e293b] shadow-2xl flex flex-col z-50 animate-drawer-in select-none pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
             <div className="p-4 bg-[#17223b] border-b border-[#1e293b] flex flex-col justify-between">
               <div className="flex items-center justify-between mb-3">
                 <div
@@ -48,7 +48,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ onChatSelected }) => {
                 </div>
                 <button
                   onClick={() => setIsDrawerOpen(false)}
-                  className="p-1.5 text-[#94a3b8] hover:text-white rounded-full hover:bg-[#1e293b] transition-colors cursor-pointer"
+                  className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[#94a3b8] hover:text-white rounded-full hover:bg-[#1e293b] transition-colors cursor-pointer"
+                  aria-label="Закрыть меню"
                 >
                   <X className="w-5 h-5" />
                 </button>

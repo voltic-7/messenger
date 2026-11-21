@@ -154,12 +154,12 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
 
   return (
     <div className="flex-1 flex flex-col h-full bg-[#0b0f19] overflow-hidden select-none">
-      <div className="h-14 px-4 bg-[#0f172a] border-b border-[#1e293b] flex items-center justify-between z-20 shrink-0 relative">
-        <div className="flex items-center gap-3 min-w-0">
+      <div className="h-14 sm:h-16 px-3 sm:px-4 bg-[#0f172a] border-b border-[#1e293b] flex items-center justify-between z-20 shrink-0 relative pt-[env(safe-area-inset-top,0px)]">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           {onBack && (
             <button
               onClick={onBack}
-              className="md:hidden p-1.5 -ml-1 text-[#94a3b8] hover:text-white rounded-full hover:bg-[#1e293b] transition-colors cursor-pointer"
+              className="md:hidden min-w-[40px] min-h-[40px] flex items-center justify-center -ml-1 text-[#94a3b8] hover:text-white rounded-full hover:bg-[#1e293b] transition-colors cursor-pointer"
               aria-label="Назад к списку чатов"
             >
               <ArrowLeft className="w-5 h-5" />
@@ -168,19 +168,19 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
 
           <div
             onClick={() => setShowSettingsModal(true)}
-            className="flex items-center gap-3 min-w-0 cursor-pointer group"
+            className="flex items-center gap-2.5 sm:gap-3 min-w-0 cursor-pointer group"
             title="Настройки чата"
           >
             <div className="relative shrink-0">
               <div
-                className={`w-10 h-10 rounded-full bg-gradient-to-br ${avatarColors.from} ${avatarColors.to} flex items-center justify-center text-white font-semibold text-sm shadow-sm group-hover:opacity-90 transition-opacity`}
+                className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-br ${avatarColors.from} ${avatarColors.to} flex items-center justify-center text-white font-semibold text-xs sm:text-sm shadow-sm group-hover:opacity-90 transition-opacity`}
               >
-                {activeChat.isGroup ? <Users className="w-5 h-5" /> : getInitials(displayName)}
+                {activeChat.isGroup ? <Users className="w-4 h-4 sm:w-5 sm:h-5" /> : getInitials(displayName)}
               </div>
             </div>
 
             <div className="min-w-0">
-              <h3 className="text-[15px] font-medium text-[#f8fafc] group-hover:text-white truncate leading-tight flex items-center gap-1.5">
+              <h3 className="text-[14px] sm:text-[15px] font-medium text-[#f8fafc] group-hover:text-white truncate leading-tight flex items-center gap-1.5">
                 <span>{displayName}</span>
                 {isMuted && (
                   <span title="Уведомления отключены" className="inline-flex">
@@ -188,7 +188,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
                   </span>
                 )}
               </h3>
-              <p className="text-[12px] truncate leading-tight">
+              <p className="text-[11px] sm:text-[12px] truncate leading-tight">
                 {activeChat.isGroup ? (
                   <span className="text-[#94a3b8]">{(activeChat.members || []).length} участников</span>
                 ) : (
@@ -203,12 +203,13 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
           <button
             type="button"
             onClick={() => setIsSearchingInChat(!isSearchingInChat)}
-            className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+            className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
               isSearchingInChat
                 ? 'text-[#0066ff] bg-[#1e293b]'
                 : 'text-[#94a3b8] hover:text-[#f8fafc] hover:bg-[#1e293b]'
             }`}
             title="Поиск по сообщениям"
+            aria-label="Поиск по сообщениям"
           >
             <Search className="w-4 h-4" />
           </button>
@@ -218,12 +219,13 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
               e.stopPropagation();
               setShowMenuDropdown(!showMenuDropdown);
             }}
-            className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer relative z-50 ${
+            className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer relative z-50 ${
               showMenuDropdown
                 ? 'text-[#0066ff] bg-[#1e293b]'
                 : 'text-[#94a3b8] hover:text-[#f8fafc] hover:bg-[#1e293b]'
             }`}
             title="Настройки чата"
+            aria-label="Опции чата"
           >
             <MoreVertical className="w-4 h-4" />
           </button>
@@ -319,40 +321,42 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
       )}
 
       <div className="flex-1 overflow-y-auto messenger-wallpaper px-2 sm:px-4 py-3 flex flex-col">
-        <div className="flex justify-center my-2 select-none sticky top-1 z-0 pointer-events-none">
-          <span className="tg-date-badge text-[12px] font-medium px-3 py-1 rounded-full shadow-sm pointer-events-none">
-            {messages.length > 0
-              ? formatDateDivider(messages[0].createdAt)
-              : 'Сегодня'}
-          </span>
-        </div>
+        <div className="max-w-4xl mx-auto w-full flex-1 flex flex-col justify-end min-h-0">
+          <div className="flex justify-center my-2 select-none sticky top-1 z-0 pointer-events-none">
+            <span className="tg-date-badge text-[12px] font-medium px-3 py-1 rounded-full shadow-sm pointer-events-none">
+              {messages.length > 0
+                ? formatDateDivider(messages[0].createdAt)
+                : 'Сегодня'}
+            </span>
+          </div>
 
-        <div className="flex-1 flex flex-col justify-end min-h-0">
-          {isLoadingMessages ? (
-            <div className="text-center py-8 text-[#708499] text-sm">
-              Загрузка сообщений...
-            </div>
-          ) : displayedMessages.length > 0 ? (
-            displayedMessages.map((msg) => {
-              const effectiveUsername = msg.senderUsername || activeChat.members?.find((m) => m.id === msg.senderId)?.username;
-              const isOutgoing = msg.isOutgoing ?? (msg.senderId === user?.id || (!!effectiveUsername && effectiveUsername === user?.username));
-              return (
-                <MessageBubble
-                  key={msg.id}
-                  message={msg.senderUsername ? msg : { ...msg, senderUsername: effectiveUsername }}
-                  isOutgoing={isOutgoing}
-                  showSenderHeader={activeChat.isGroup}
-                  onRetry={retryMessage}
-                />
-              );
-            })
-          ) : (
-            <div className="text-center py-12 text-[#708499] text-sm">
-              Сообщений пока нет. Начните беседу!
-            </div>
-          )}
+          <div className="flex-1 flex flex-col justify-end min-h-0">
+            {isLoadingMessages ? (
+              <div className="text-center py-8 text-[#708499] text-sm">
+                Загрузка сообщений...
+              </div>
+            ) : displayedMessages.length > 0 ? (
+              displayedMessages.map((msg) => {
+                const effectiveUsername = msg.senderUsername || activeChat.members?.find((m) => m.id === msg.senderId)?.username;
+                const isOutgoing = msg.isOutgoing ?? (msg.senderId === user?.id || (!!effectiveUsername && effectiveUsername === user?.username));
+                return (
+                  <MessageBubble
+                    key={msg.id}
+                    message={msg.senderUsername ? msg : { ...msg, senderUsername: effectiveUsername }}
+                    isOutgoing={isOutgoing}
+                    showSenderHeader={activeChat.isGroup}
+                    onRetry={retryMessage}
+                  />
+                );
+              })
+            ) : (
+              <div className="text-center py-12 text-[#708499] text-sm">
+                Сообщений пока нет. Начните беседу!
+              </div>
+            )}
 
-          <div ref={messagesEndRef} />
+            <div ref={messagesEndRef} />
+          </div>
         </div>
       </div>
 
@@ -517,7 +521,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
                     loadAvailableUsers(e.target.value);
                   }}
                   autoFocus
-                  className="w-full pl-9 pr-3 py-2 bg-[#17223b] border border-[#1e293b] rounded-xl text-sm text-white placeholder-[#64748b] focus:outline-none focus:border-[#0066ff]"
+                  className="w-full pl-9 pr-3 py-2 bg-[#17223b] border border-[#1e293b] rounded-xl text-[16px] sm:text-sm text-white placeholder-[#64748b] focus:outline-none focus:border-[#0066ff]"
                 />
               </div>
             </div>
