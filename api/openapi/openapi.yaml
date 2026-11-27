@@ -113,62 +113,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
-  /crypto/server-key:
-    get:
-      summary: Получение публичного RSA ключа сервера
-      description: Используется клиентом для асимметричного рукопожатия и безопасной передачи AES-ключа сессии.
-      operationId: getServerKey
-      tags:
-        - Crypto
-      security: []
-      responses:
-        '200':
-          description: Публичный ключ сервера в формате PEM
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ServerKeyResponse'
-        '400':
-          description: Некорректный запрос
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
-          description: Внутренняя ошибка сервера
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-
-  /auth/server-key:
-    get:
-      summary: Получение публичного RSA ключа сервера (алиас)
-      description: Альтернативный маршрут для получения публичного ключа сервера в формате PEM.
-      operationId: getAuthServerKey
-      tags:
-        - Crypto
-      security: []
-      responses:
-        '200':
-          description: Публичный ключ сервера в формате PEM
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ServerKeyResponse'
-        '400':
-          description: Некорректный запрос
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
-          description: Внутренняя ошибка сервера
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-
   /crypto/public-key:
     get:
       summary: Получение публичного RSA-ключа пользователя
@@ -763,21 +707,6 @@ components:
           description: Статус пула соединений PostgreSQL
           example: connected
 
-    ServerKeyResponse:
-      type: object
-      required:
-        - publicKey
-        - keyId
-      properties:
-        publicKey:
-          type: string
-          description: Открытый RSA-ключ сервера в формате PEM
-          example: "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA...\n-----END PUBLIC KEY-----"
-        keyId:
-          type: string
-          description: Идентификатор ключа сервера
-          example: server-rsa-key-01
-
     PublicKeyResponse:
       type: object
       required:
@@ -879,11 +808,6 @@ components:
           example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
         user:
           $ref: '#/components/schemas/User'
-        serverPublicKey:
-          type: string
-          nullable: true
-          description: Публичный ключ сервера для быстрого асимметричного рукопожатия
-          example: "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A...\n-----END PUBLIC KEY-----"
         encryptedPrivateKey:
           type: string
           nullable: true
@@ -1140,15 +1064,15 @@ components:
     ErrorResponse:
       type: object
       required:
-        - message
+        - error
       properties:
         error:
           type: string
-          description: Короткий строковый код ошибки
-          example: "Bad Request"
+          description: Описание причины ошибки
+          example: "Invalid username or password"
         message:
           type: string
-          description: Подробное описание причины ошибки
+          description: Дополнительное описание причины ошибки
           example: "Неверный логин или пароль"
         statusCode:
           type: integer
@@ -1291,14 +1215,14 @@ components:
       type: object
       required:
         - chatId
-        - count
+        - updatedCount
       description: Уведомление о завершении синхронизации ключей истории сообщений для добавленных участников
       properties:
         chatId:
           type: string
           format: uuid
           example: a3b2c1d0-0000-1111-2222-333344445555
-        count:
+        updatedCount:
           type: integer
           description: Количество обновленных сообщений
           example: 10
@@ -1324,14 +1248,14 @@ components:
       type: object
       required:
         - chatId
-        - userId
+        - readerId
       description: Рассылка участникам чата о прочтении сообщений (сервер -> клиент)
       properties:
         chatId:
           type: string
           format: uuid
           example: a3b2c1d0-0000-1111-2222-333344445555
-        userId:
+        readerId:
           type: string
           format: uuid
           description: Идентификатор пользователя, прочитавшего сообщения
@@ -1341,9 +1265,6 @@ components:
           format: uuid
           nullable: true
           example: f1e2d3c4-b5a6-7890-1234-56789abcdef0
-        updatedCount:
-          type: integer
-          example: 4
 
     WsMembersUpdatedPayload:
       type: object

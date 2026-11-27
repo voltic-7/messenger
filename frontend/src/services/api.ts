@@ -3,12 +3,21 @@ import {
   Chat,
   CreateChatPayload,
   Message,
-  ServerKeyResponse,
   User,
   UserCredentials,
 } from '../types';
 
-const API_BASE = '/api';
+const rawApiUrl = import.meta.env.VITE_API_URL?.trim();
+const API_BASE = rawApiUrl ? rawApiUrl.replace(/\/+$/, '') : '/api';
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
 
 class ApiClient {
   private token: string | null = null;
@@ -60,7 +69,7 @@ class ApiClient {
         } catch {
           // ignore non-json error responses
         }
-        throw new Error(errorMsg);
+        throw new ApiError(errorMsg, response.status);
       }
 
       return (await response.json()) as T;
@@ -73,7 +82,6 @@ class ApiClient {
       throw err;
     }
   }
-
 
   // Public API Methods
   async register(credentials: UserCredentials & { publicKey?: string; encryptedPrivateKey?: string }): Promise<AuthResponse> {
@@ -101,10 +109,6 @@ class ApiClient {
   async getCurrentUser(): Promise<User> {
     const res = await this.request<{ user: User }>('/auth/me');
     return res.user;
-  }
-
-  async getServerPublicKey(): Promise<ServerKeyResponse> {
-    return await this.request<ServerKeyResponse>('/crypto/server-key');
   }
 
   async getChats(): Promise<Chat[]> {
@@ -226,10 +230,9 @@ class ApiClient {
         return user.publicKey;
       }
     } catch {
-      // In offline / fallback mode, check localStorage
+      // Fallback to localStorage below
     }
 
-    // Check local keypair by username or ID
     const directKey = localStorage.getItem(`messenger_keys_${userId}`);
     if (directKey) {
       try {

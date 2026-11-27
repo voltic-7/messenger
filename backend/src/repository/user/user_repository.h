@@ -3,9 +3,7 @@
 #include <string>
 #include <optional>
 #include <vector>
-#include <cstdint>
 #include <memory>
-#include <pqxx/pqxx>
 #include "../connection_pool.h"
 
 namespace database {
@@ -25,7 +23,6 @@ namespace database {
 
     public:
         explicit UserRepository(ConnectionPool& pool);
-        explicit UserRepository(std::string connStr);
 
         // Register new user (stores password hash and public key, optionally returns id)
         bool createUser(const std::string& username, const std::string& passwordHash, const std::string& publicKey, const std::string& encryptedPrivateKey = "", std::string* outUserId = nullptr);

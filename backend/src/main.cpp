@@ -1,6 +1,5 @@
 #include "logger/logger.h"
 #include "config/config.h"
-#include "security/keys/key_manager.h"
 
 #include "repository/connection_pool.h"
 #include "repository/user/user_repository.h"
@@ -10,6 +9,7 @@
 #include "service/auth/auth_service.h"
 #include "service/chat/chat_service.h"
 
+#include "transport/http/http_utils.h"
 #include "transport/http/router/http_router.h"
 #include "transport/ws/hub/ws_connection_manager.h"
 #include "transport/ws/handlers/ws_message_handler.h"
@@ -24,8 +24,6 @@ int main() {
 
     uint16_t port = config.server.port;
     LOG_INFO("[Server] Starting Messenger C++ HTTP Server on port {}...", port);
-
-    security::KeyManager::initializeServerKeys();
 
     std::string dbConnStr = config.db.get_connection_string();
     database::ConnectionPool dbPool(dbConnStr, 10);
@@ -46,43 +44,33 @@ int main() {
     transport::http::HttpRouter::registerRoutes(app, authService, chatService, userRepo, &wsManager);
     transport::ws::WsRouter::registerRoutes(app, wsManager, wsHandler);
 
-    CROW_ROUTE(app, "/")([corsOrigin]() {
-        nlohmann::json res;
-        res["status"] = "online";
-        res["service"] = "messenger-backend";
-        crow::response resp(res.dump());
-        resp.add_header("Content-Type", "application/json");
-        resp.add_header("Access-Control-Allow-Origin", corsOrigin);
-        return resp;
+    CROW_ROUTE(app, "/")([]() {
+        return transport::http::jsonResponse(200, {
+            {"status", "online"},
+            {"service", "messenger-backend"}
+        });
     });
 
-    auto healthHandler = [&dbPool, corsOrigin]() {
-        nlohmann::json res;
+    auto healthHandler = [&dbPool]() {
         try {
             auto connHandle = dbPool.acquire();
             if (connHandle->is_open()) {
-                res["status"] = "healthy";
-                res["database"] = "connected";
-                crow::response resp(200, res.dump());
-                resp.add_header("Content-Type", "application/json");
-                resp.add_header("Access-Control-Allow-Origin", corsOrigin);
-                return resp;
+                return transport::http::jsonResponse(200, {
+                    {"status", "healthy"},
+                    {"database", "connected"}
+                });
             }
         } catch (const std::exception& e) {
-            res["status"] = "unhealthy";
-            res["database"] = "disconnected";
-            res["error"] = e.what();
-            crow::response resp(503, res.dump());
-            resp.add_header("Content-Type", "application/json");
-            resp.add_header("Access-Control-Allow-Origin", corsOrigin);
-            return resp;
+            return transport::http::jsonResponse(503, {
+                {"status", "unhealthy"},
+                {"database", "disconnected"},
+                {"error", e.what()}
+            });
         }
-        res["status"] = "unhealthy";
-        res["database"] = "disconnected";
-        crow::response resp(503, res.dump());
-        resp.add_header("Content-Type", "application/json");
-        resp.add_header("Access-Control-Allow-Origin", corsOrigin);
-        return resp;
+        return transport::http::jsonResponse(503, {
+            {"status", "unhealthy"},
+            {"database", "disconnected"}
+        });
     };
 
     CROW_ROUTE(app, "/health")(healthHandler);

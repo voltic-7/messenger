@@ -10,13 +10,7 @@ export interface ApiResponse<T> {
 export interface AuthResponse {
   token: string;
   user: User;
-  serverPublicKey?: string;
   encryptedPrivateKey?: string;
-}
-
-export interface ServerKeyResponse {
-  publicKey: string;
-  keyId: string;
 }
 
 // WebSocket event packets

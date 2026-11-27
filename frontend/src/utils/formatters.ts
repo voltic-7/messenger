@@ -4,15 +4,17 @@ export function formatMessageTime(dateString: string): string {
   if (isNaN(date.getTime())) return '';
 
   const now = new Date();
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+
   const isToday =
     date.getDate() === now.getDate() &&
     date.getMonth() === now.getMonth() &&
     date.getFullYear() === now.getFullYear();
 
   const isYesterday =
-    date.getDate() === now.getDate() - 1 &&
-    date.getMonth() === now.getMonth() &&
-    date.getFullYear() === now.getFullYear();
+    date.getDate() === yesterday.getDate() &&
+    date.getMonth() === yesterday.getMonth() &&
+    date.getFullYear() === yesterday.getFullYear();
 
   const hours = date.getHours().toString().padStart(2, '0');
   const minutes = date.getMinutes().toString().padStart(2, '0');
@@ -30,6 +32,27 @@ export function formatMessageTime(dateString: string): string {
   return `${day}.${month}.${date.getFullYear()}`;
 }
 
+export function getMessageDateKey(dateString: string): string {
+  const date = new Date(dateString);
+  if (isNaN(date.getTime())) return 'invalid';
+  return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+}
+
+export function formatMembersCount(count: number): string {
+  const abs = Math.abs(count) % 100;
+  const lastDigit = abs % 10;
+  if (abs > 10 && abs < 20) {
+    return `${count} участников`;
+  }
+  if (lastDigit === 1) {
+    return `${count} участник`;
+  }
+  if (lastDigit >= 2 && lastDigit <= 4) {
+    return `${count} участника`;
+  }
+  return `${count} участников`;
+}
+
 // Generates 1-2 uppercase characters from name
 export function getInitials(name?: string): string {
   if (!name) return '??';
@@ -42,16 +65,14 @@ export function getInitials(name?: string): string {
   return clean.slice(0, 2).toUpperCase();
 }
 
-// Deterministic avatar gradient color from username
-// Telegram signature avatar colors (solid & gradients)
 const TG_AVATAR_PALETTES = [
-  { from: 'from-[#e17076]', to: 'to-[#d1545b]', bg: 'bg-[#e17076]', text: 'text-white' }, // Red
-  { from: 'from-[#faa774]', to: 'to-[#f28f52]', bg: 'bg-[#faa774]', text: 'text-white' }, // Orange
-  { from: 'from-[#a695e7]', to: 'to-[#8b76df]', bg: 'bg-[#a695e7]', text: 'text-white' }, // Violet
-  { from: 'from-[#7bc862]', to: 'to-[#5fb244]', bg: 'bg-[#7bc862]', text: 'text-white' }, // Green
-  { from: 'from-[#6ec9cb]', to: 'to-[#4cb6b9]', bg: 'bg-[#6ec9cb]', text: 'text-white' }, // Cyan
-  { from: 'from-[#65aadd]', to: 'to-[#4493cf]', bg: 'bg-[#65aadd]', text: 'text-white' }, // Blue
-  { from: 'from-[#ee7aae]', to: 'to-[#e55998]', bg: 'bg-[#ee7aae]', text: 'text-white' }, // Pink
+  { from: 'from-[#e17076]', to: 'to-[#d1545b]', bg: 'bg-[#e17076]', text: 'text-white' },
+  { from: 'from-[#faa774]', to: 'to-[#f28f52]', bg: 'bg-[#faa774]', text: 'text-white' },
+  { from: 'from-[#a695e7]', to: 'to-[#8b76df]', bg: 'bg-[#a695e7]', text: 'text-white' },
+  { from: 'from-[#7bc862]', to: 'to-[#5fb244]', bg: 'bg-[#7bc862]', text: 'text-white' },
+  { from: 'from-[#6ec9cb]', to: 'to-[#4cb6b9]', bg: 'bg-[#6ec9cb]', text: 'text-white' },
+  { from: 'from-[#65aadd]', to: 'to-[#4493cf]', bg: 'bg-[#65aadd]', text: 'text-white' },
+  { from: 'from-[#ee7aae]', to: 'to-[#e55998]', bg: 'bg-[#ee7aae]', text: 'text-white' },
 ];
 
 export function getAvatarColors(name?: string) {
@@ -64,7 +85,6 @@ export function getAvatarColors(name?: string) {
   return TG_AVATAR_PALETTES[index];
 }
 
-// Telegram username color mapping for group messages
 export function getUsernameColor(name?: string): string {
   if (!name) return '#65aadd';
   const colors = ['#e17076', '#faa774', '#a695e7', '#7bc862', '#6ec9cb', '#65aadd', '#ee7aae'];
@@ -75,18 +95,26 @@ export function getUsernameColor(name?: string): string {
   return colors[Math.abs(hash) % colors.length];
 }
 
-// Formats date for Telegram chat date dividers (e.g. "11 октября" or "Сегодня")
 export function formatDateDivider(dateString: string): string {
   const date = new Date(dateString);
   if (isNaN(date.getTime())) return '';
   const now = new Date();
-  
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+
   if (
     date.getDate() === now.getDate() &&
     date.getMonth() === now.getMonth() &&
     date.getFullYear() === now.getFullYear()
   ) {
     return 'Сегодня';
+  }
+
+  if (
+    date.getDate() === yesterday.getDate() &&
+    date.getMonth() === yesterday.getMonth() &&
+    date.getFullYear() === yesterday.getFullYear()
+  ) {
+    return 'Вчера';
   }
 
   const months = [
@@ -96,14 +124,12 @@ export function formatDateDivider(dateString: string): string {
   return `${date.getDate()} ${months[date.getMonth()]}${date.getFullYear() !== now.getFullYear() ? ` ${date.getFullYear()}` : ''}`;
 }
 
-// Shortens public key fingerprint for badge display
 export function formatFingerprint(fingerprint?: string): string {
   if (!fingerprint) return 'UNVERIFIED';
   if (fingerprint.length <= 14) return fingerprint;
   return `${fingerprint.slice(0, 8)}...${fingerprint.slice(-5)}`;
 }
 
-// Truncates text with ellipsis
 export function truncate(text: string, maxLength: number): string {
   if (text.length <= maxLength) return text;
   return `${text.slice(0, maxLength)}...`;

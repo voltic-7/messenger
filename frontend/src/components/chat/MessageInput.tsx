@@ -16,7 +16,6 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  // Auto-resize textarea
   const adjustHeight = () => {
     const el = textareaRef.current;
     if (el) {
@@ -37,6 +36,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
     if (!text.trim() || disabled) return;
     onSendMessage(text.trim());
     setText('');
+    setShowEmojiPicker(false);
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
@@ -59,24 +59,27 @@ export const MessageInput: React.FC<MessageInputProps> = ({
 
   return (
     <div className="relative bg-[#0f172a] border-t border-[#1e293b] px-2.5 sm:px-4 py-2 pb-[max(0.625rem,env(safe-area-inset-bottom,0.5rem))] flex flex-col select-none">
-      {/* Emoji picker popover */}
       {showEmojiPicker && (
-        <div className="absolute bottom-16 left-2 right-2 sm:left-auto sm:right-16 p-3 bg-[#17223b] border border-[#1e293b] rounded-2xl shadow-2xl flex flex-wrap gap-2 max-w-sm sm:max-w-xs z-30 animate-pop-in">
-          {COMMON_EMOJIS.map((emoji) => (
-            <button
-              key={emoji}
-              onClick={() => insertEmoji(emoji)}
-              className="w-9 h-9 flex items-center justify-center text-xl hover:bg-[#0f172a] rounded-xl transition-transform active:scale-90 cursor-pointer"
-            >
-              {emoji}
-            </button>
-          ))}
-        </div>
+        <>
+          <div
+            className="fixed inset-0 z-20"
+            onClick={() => setShowEmojiPicker(false)}
+          />
+          <div className="absolute bottom-16 left-2 right-2 sm:left-auto sm:right-16 p-3 bg-[#17223b] border border-[#1e293b] rounded-2xl shadow-2xl flex flex-wrap gap-2 max-w-sm sm:max-w-xs z-30 animate-pop-in">
+            {COMMON_EMOJIS.map((emoji) => (
+              <button
+                key={emoji}
+                onClick={() => insertEmoji(emoji)}
+                className="w-9 h-9 flex items-center justify-center text-xl hover:bg-[#0f172a] rounded-xl transition-transform active:scale-90 cursor-pointer"
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
+        </>
       )}
 
-      {/* Input container */}
       <div className="flex items-end gap-2 max-w-4xl w-full mx-auto">
-        {/* Text Input area */}
         <div className="flex-1 min-w-0 bg-[#17223b] rounded-2xl px-3.5 py-2 flex items-center gap-2 border border-[#1e293b] focus-within:border-[#0066ff]/60 transition-colors">
           <textarea
             ref={textareaRef}
@@ -89,11 +92,10 @@ export const MessageInput: React.FC<MessageInputProps> = ({
             className="flex-1 bg-transparent text-[#f8fafc] placeholder-[#64748b] text-[16px] sm:text-[15px] focus:outline-none resize-none leading-relaxed max-h-36 py-0.5"
           />
 
-          {/* Emoji button */}
           <button
             type="button"
             onClick={() => setShowEmojiPicker(!showEmojiPicker)}
-            className={`min-w-[36px] min-h-[36px] flex items-center justify-center p-1 rounded-full transition-colors shrink-0 cursor-pointer ${
+            className={`min-w-[36px] min-h-[36px] flex items-center justify-center p-1 rounded-full transition-colors shrink-0 cursor-pointer relative z-30 ${
               showEmojiPicker ? 'text-[#0066ff]' : 'text-[#94a3b8] hover:text-[#f8fafc]'
             }`}
             title="Эмодзи"
@@ -103,7 +105,6 @@ export const MessageInput: React.FC<MessageInputProps> = ({
           </button>
         </div>
 
-        {/* Send button */}
         <button
           type="button"
           onClick={handleSend}

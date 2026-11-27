@@ -21,11 +21,13 @@ class WebSocketClient {
     this.listeners = new Map();
   }
 
-  // Determine WebSocket URL
   private getWsUrl(): string {
+    const envWsUrl = import.meta.env.VITE_WS_URL?.trim();
+    if (envWsUrl) {
+      return envWsUrl;
+    }
     const loc = window.location;
     const protocol = loc.protocol === 'https:' ? 'wss:' : 'ws:';
-    // If running under Vite dev server port 3000, target backend port 8080 directly or proxy
     return `${protocol}//${loc.host}/ws`;
   }
 
@@ -34,17 +36,22 @@ class WebSocketClient {
       this.token = token;
       this.isAuthenticated = false;
       if (this.socket) {
-        try {
-          this.socket.close();
-        } catch {}
+        const prev = this.socket;
         this.socket = null;
+        try {
+          prev.close();
+        } catch {}
       }
     } else if (token) {
       this.token = token;
     }
 
+    if (!this.token) {
+      return;
+    }
+
     if (this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) {
-      if (!this.isAuthenticated && this.token && this.socket.readyState === WebSocket.OPEN) {
+      if (!this.isAuthenticated && this.socket.readyState === WebSocket.OPEN) {
         this.rawSend({
           type: 'auth',
           payload: { token: this.token },
@@ -54,17 +61,31 @@ class WebSocketClient {
       return;
     }
 
+    if (this.reconnectTimeout) {
+      clearTimeout(this.reconnectTimeout);
+      this.reconnectTimeout = null;
+    }
+
     try {
-      const url = this.getWsUrl();
-      const ws = new WebSocket(this.token ? `${url}?token=${encodeURIComponent(this.token)}` : url);
+      const ws = new WebSocket(this.getWsUrl());
       this.socket = ws;
+      let handledClose = false;
+
+      const onSocketDisconnect = () => {
+        if (handledClose || this.socket !== ws) {
+          return;
+        }
+        handledClose = true;
+        this.socket = null;
+        this.handleDisconnect();
+      };
 
       ws.onopen = () => {
+        if (this.socket !== ws) return;
         this.isConnected = true;
         this.reconnectAttempts = 0;
         this.startHeartbeat();
 
-        // Send auth packet immediately; business queue is flushed upon receiving auth_ack
         if (this.token) {
           this.rawSend({
             type: 'auth',
@@ -75,6 +96,7 @@ class WebSocketClient {
       };
 
       ws.onmessage = (event) => {
+        if (this.socket !== ws) return;
         try {
           const packet: WsEventPacket = JSON.parse(event.data);
           if (packet.type === 'auth_ack') {
@@ -88,12 +110,12 @@ class WebSocketClient {
         }
       };
 
-      ws.onclose = () => {
-        this.handleDisconnect();
-      };
-
+      ws.onclose = onSocketDisconnect;
       ws.onerror = () => {
-        this.handleDisconnect();
+        try {
+          ws.close();
+        } catch {}
+        onSocketDisconnect();
       };
     } catch {
       this.handleDisconnect();
@@ -105,6 +127,10 @@ class WebSocketClient {
     this.isAuthenticated = false;
     this.stopHeartbeat();
     this.notifyConnection(false);
+
+    if (!this.token) {
+      return;
+    }
 
     this.reconnectAttempts++;
     const delay = Math.min(1000 * Math.pow(2, Math.min(this.reconnectAttempts, 5)), 10000);
@@ -131,7 +157,7 @@ class WebSocketClient {
   }
 
   private flushQueue() {
-    while (this.messageQueue.length > 0) {
+    while (this.messageQueue.length > 0 && this.isReady()) {
       const packet = this.messageQueue.shift();
       if (packet) {
         this.rawSend(packet);
@@ -143,7 +169,7 @@ class WebSocketClient {
     const isControlPacket = packet.type === 'auth' || packet.type === 'ping' || packet.type === 'pong';
     if (this.socket && this.socket.readyState === WebSocket.OPEN && (isControlPacket || this.isAuthenticated)) {
       this.socket.send(JSON.stringify(packet));
-    } else {
+    } else if (!isControlPacket) {
       this.messageQueue.push(packet);
     }
   }
@@ -190,18 +216,19 @@ class WebSocketClient {
   }
 
   disconnect() {
+    this.token = null;
     this.stopHeartbeat();
     if (this.reconnectTimeout) {
       clearTimeout(this.reconnectTimeout);
       this.reconnectTimeout = null;
     }
-    if (this.socket) {
+    const prev = this.socket;
+    this.socket = null;
+    if (prev) {
       try {
-        this.socket.close();
+        prev.close();
       } catch {}
-      this.socket = null;
     }
-    this.token = null;
     this.isConnected = false;
     this.isAuthenticated = false;
     this.messageQueue = [];

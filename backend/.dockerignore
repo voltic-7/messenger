@@ -4,7 +4,6 @@ build
 .env
 .idea
 .vscode
-tests
 *.user
 *.o
 *.obj

@@ -2,6 +2,7 @@
 
 #include <string>
 #include <vector>
+#include <optional>
 #include "../../repository/chat/chat_repository.h"
 #include "../../repository/message/message_repository.h"
 
@@ -17,7 +18,7 @@ namespace service {
         bool isUserInChat(const std::string& chatId, const std::string& userId);
 
         // Save message
-        std::string saveMessage(const std::string& senderId, const std::string& chatId, const std::string& content);
+        std::optional<database::SavedMessageInfo> saveMessage(const std::string& senderId, const std::string& chatId, const std::string& content);
 
         // Get chat message history
         std::vector<database::MessageModel> getChatHistory(const std::string& chatId, int limit = 50, const std::string& beforeTimestamp = "");
@@ -27,6 +28,9 @@ namespace service {
 
         // Get list of user's chats
         std::vector<database::ChatRecord> getUserChats(const std::string& userId);
+
+        // Get single chat metadata and members
+        std::optional<database::ChatRecord> getChatById(const std::string& chatId);
 
         // Get chat member IDs
         std::vector<std::string> getChatMemberIds(const std::string& chatId);

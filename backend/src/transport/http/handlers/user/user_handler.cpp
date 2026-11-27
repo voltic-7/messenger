@@ -1,6 +1,7 @@
 #include "user_handler.h"
-#include <nlohmann/json.hpp>
+#include "transport/http/http_utils.h"
 #include "logger/logger.h"
+#include <nlohmann/json.hpp>
 
 using json = nlohmann::json;
 
@@ -16,44 +17,25 @@ namespace transport::http {
                     std::string query = qParam ? qParam : "";
 
                     auto users = userRepo.searchUsers(query);
-
                     json res = json::array();
                     for (const auto& u : users) {
-                        json item;
-                        item["id"] = u.id;
-                        item["user_id"] = u.id;
-                        item["username"] = u.username;
-                        item["publicKey"] = u.publicKey;
-                        item["public_key"] = u.publicKey;
-                        item["createdAt"] = u.createdAt;
-                        res.push_back(item);
+                        res.push_back(userToJson(u));
                     }
-
-                    crow::response response(res.dump());
-                    response.add_header("Content-Type", "application/json");
-                    response.add_header("Access-Control-Allow-Origin", "*");
-                    return response;
+                    return jsonResponse(200, res);
                 } catch (const std::exception& e) {
                     LOG_ERROR("[HTTP] Failed to search users: {}", e.what());
-
-                    crow::response response(crow::status::INTERNAL_SERVER_ERROR, "{\"error\": \"Internal server error\"}");
-                    response.add_header("Content-Type", "application/json");
-                    response.add_header("Access-Control-Allow-Origin", "*");
-                    return response;
+                    return errorResponse(500, "Internal server error");
                 }
             });
 
         auto publicKeyHandler = [&userRepo](const crow::request& req) {
-            const char* uidParam = req.url_params.get("user_id");
-            if (!uidParam) uidParam = req.url_params.get("userId");
+            const char* uidParam = req.url_params.get("userId");
+            if (!uidParam) uidParam = req.url_params.get("user_id");
             if (!uidParam) uidParam = req.url_params.get("username");
 
             std::string target = uidParam ? uidParam : "";
             if (target.empty()) {
-                crow::response response(crow::status::BAD_REQUEST, "{\"error\": \"Missing user_id parameter\"}");
-                response.add_header("Content-Type", "application/json");
-                response.add_header("Access-Control-Allow-Origin", "*");
-                return response;
+                return errorResponse(400, "Missing userId parameter");
             }
 
             auto userOpt = userRepo.findById(target);
@@ -62,23 +44,16 @@ namespace transport::http {
             }
 
             if (!userOpt.has_value()) {
-                crow::response response(crow::status::NOT_FOUND, "{\"error\": \"User not found\"}");
-                response.add_header("Content-Type", "application/json");
-                response.add_header("Access-Control-Allow-Origin", "*");
-                return response;
+                return errorResponse(404, "User not found");
             }
 
-            json res;
-            res["user_id"] = userOpt->id;
-            res["id"] = userOpt->id;
-            res["username"] = userOpt->username;
-            res["public_key"] = userOpt->publicKey;
-            res["publicKey"] = userOpt->publicKey;
-
-            crow::response response(res.dump());
-            response.add_header("Content-Type", "application/json");
-            response.add_header("Access-Control-Allow-Origin", "*");
-            return response;
+            json res = {
+                {"id", userOpt->id},
+                {"userId", userOpt->id},
+                {"username", userOpt->username},
+                {"publicKey", userOpt->publicKey}
+            };
+            return jsonResponse(200, res);
         };
 
         CROW_ROUTE(app, "/api/crypto/public-key").methods(crow::HTTPMethod::GET)(publicKeyHandler);
@@ -93,35 +68,15 @@ namespace transport::http {
                     }
 
                     if (!userOpt.has_value()) {
-                        crow::response response(crow::status::NOT_FOUND, "{\"error\": \"User not found\"}");
-                        response.add_header("Content-Type", "application/json");
-                        response.add_header("Access-Control-Allow-Origin", "*");
-                        return response;
+                        return errorResponse(404, "User not found");
                     }
 
-                    json res;
-                    res["id"] = userOpt->id;
-                    res["user_id"] = userOpt->id;
-                    res["username"] = userOpt->username;
-                    res["publicKey"] = userOpt->publicKey;
-                    res["public_key"] = userOpt->publicKey;
-                    res["createdAt"] = userOpt->createdAt;
-
-                    crow::response response(res.dump());
-                    response.add_header("Content-Type", "application/json");
-                    response.add_header("Access-Control-Allow-Origin", "*");
-                    return response;
-
+                    return jsonResponse(200, userToJson(*userOpt));
                 } catch (const std::exception& e) {
                     LOG_ERROR("[HTTP] Failed to get user {}: {}", userId, e.what());
-
-                    crow::response response(crow::status::INTERNAL_SERVER_ERROR, "{\"error\": \"Internal server error\"}");
-                    response.add_header("Content-Type", "application/json");
-                    response.add_header("Access-Control-Allow-Origin", "*");
-                    return response;
+                    return errorResponse(500, "Internal server error");
                 }
             });
     }
 
 } // namespace transport::http
-

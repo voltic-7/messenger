@@ -4,7 +4,6 @@
 #include <vector>
 #include <optional>
 #include <memory>
-#include <pqxx/pqxx>
 #include "../connection_pool.h"
 
 namespace database {
@@ -19,6 +18,11 @@ namespace database {
         bool isRead{false};
     };
 
+    struct SavedMessageInfo {
+        std::string id;
+        std::string createdAt;
+    };
+
     struct RecipientKeyUpdate {
         std::string messageId;
         std::string userId;
@@ -28,10 +32,9 @@ namespace database {
     class MessageRepository {
     public:
         explicit MessageRepository(ConnectionPool& pool);
-        explicit MessageRepository(const std::string& connStr);
 
-        // Save new message to database (returns generated message UUID)
-        std::string saveMessage(const std::string& senderId, const std::string& chatId, const std::string& content);
+        // Save new message to database (returns generated message UUID and UTC timestamp)
+        std::optional<SavedMessageInfo> saveMessage(const std::string& senderId, const std::string& chatId, const std::string& content);
 
         // Get message history for chat
         std::vector<MessageModel> getMessagesForChat(const std::string& chatId, int limit = 50, const std::string& beforeTimestamp = "");

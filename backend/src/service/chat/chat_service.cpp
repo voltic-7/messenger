@@ -14,7 +14,7 @@ namespace service {
         return chatRepo_.isMember(chatId, userId);
     }
 
-    std::string ChatService::saveMessage(const std::string& senderId, const std::string& chatId, const std::string& content) {
+    std::optional<database::SavedMessageInfo> ChatService::saveMessage(const std::string& senderId, const std::string& chatId, const std::string& content) {
         return messageRepo_.saveMessage(senderId, chatId, content);
     }
 
@@ -28,6 +28,10 @@ namespace service {
 
     std::vector<database::ChatRecord> ChatService::getUserChats(const std::string& userId) {
         return chatRepo_.getUserChats(userId);
+    }
+
+    std::optional<database::ChatRecord> ChatService::getChatById(const std::string& chatId) {
+        return chatRepo_.getChatById(chatId);
     }
 
     std::vector<std::string> ChatService::getChatMemberIds(const std::string& chatId) {

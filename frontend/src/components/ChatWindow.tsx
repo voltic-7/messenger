@@ -1,11 +1,17 @@
-import React, { useRef, useEffect, useState } from 'react';
+import React, { useRef, useEffect, useLayoutEffect, useState } from 'react';
 import { useChat } from '../contexts/ChatContext';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
 import { User } from '../types';
 import { MessageBubble } from './chat/MessageBubble';
 import { MessageInput } from './chat/MessageInput';
-import { getInitials, getAvatarColors, formatDateDivider } from '../utils/formatters';
+import {
+  getInitials,
+  getAvatarColors,
+  formatDateDivider,
+  getMessageDateKey,
+  formatMembersCount,
+} from '../utils/formatters';
 import {
   ArrowLeft,
   Users,
@@ -33,6 +39,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
     messages,
     sendMessage,
     retryMessage,
+    loadOlderMessages,
+    hasMoreMessages,
+    isLoadingOlderMessages,
     isLoadingMessages,
     addChatMembers,
     isChatMuted,
@@ -41,6 +50,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const prevFirstMsgIdRef = useRef<string | null>(null);
+  const prevLastMsgIdRef = useRef<string | null>(null);
+  const prevChatIdRef = useRef<string | null>(null);
+  const prevScrollHeightRef = useRef<number>(0);
+
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const isMuted = activeChat ? isChatMuted(activeChat.id) : false;
   const notificationsEnabled = !isMuted;
@@ -54,6 +68,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
   const [selectedAddUsers, setSelectedAddUsers] = useState<User[]>([]);
   const [isLoadingAddUsers, setIsLoadingAddUsers] = useState(false);
   const [isSubmittingAddMembers, setIsSubmittingAddMembers] = useState(false);
+  const addSearchTimerRef = useRef<number | null>(null);
+  const addSearchSeqRef = useRef<number>(0);
 
   const scrollToBottom = (smooth: boolean = false) => {
     const el = messagesContainerRef.current;
@@ -65,33 +81,92 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
     }
   };
 
-  useEffect(() => {
-    scrollToBottom(false);
-  }, [messages]);
+  useLayoutEffect(() => {
+    const el = messagesContainerRef.current;
+    const chatId = activeChat?.id || null;
+    const firstId = messages[0]?.id || null;
+    const lastId = messages[messages.length - 1]?.id || null;
+
+    if (chatId !== prevChatIdRef.current) {
+      prevChatIdRef.current = chatId;
+      prevFirstMsgIdRef.current = firstId;
+      prevLastMsgIdRef.current = lastId;
+      scrollToBottom(false);
+      return;
+    }
+
+    const prepended =
+      firstId !== null &&
+      firstId !== prevFirstMsgIdRef.current &&
+      lastId === prevLastMsgIdRef.current;
+
+    if (prepended && el && prevScrollHeightRef.current > 0) {
+      const diff = el.scrollHeight - prevScrollHeightRef.current;
+      if (diff > 0) {
+        el.scrollTop += diff;
+      }
+      prevScrollHeightRef.current = 0;
+    } else if (lastId !== prevLastMsgIdRef.current) {
+      scrollToBottom(false);
+    }
+
+    prevFirstMsgIdRef.current = firstId;
+    prevLastMsgIdRef.current = lastId;
+  }, [activeChat?.id, messages]);
 
   useEffect(() => {
     setShowMenuDropdown(false);
+    setIsSearchingInChat(false);
+    setMessageSearch('');
   }, [activeChat?.id]);
 
-  const loadAvailableUsers = async (query: string = '') => {
+  useEffect(() => {
+    return () => {
+      if (addSearchTimerRef.current) {
+        clearTimeout(addSearchTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleLoadOlder = async () => {
+    const el = messagesContainerRef.current;
+    if (el) {
+      prevScrollHeightRef.current = el.scrollHeight;
+    }
+    await loadOlderMessages();
+  };
+
+  const loadAvailableUsers = (query: string = '') => {
+    if (addSearchTimerRef.current) {
+      clearTimeout(addSearchTimerRef.current);
+    }
+
     const trimmed = query.trim();
+    const currentSeq = ++addSearchSeqRef.current;
+
     if (!trimmed) {
       setAvailableAddUsers([]);
       setIsLoadingAddUsers(false);
       return;
     }
+
     setIsLoadingAddUsers(true);
-    try {
-      const users = await api.searchUsers(trimmed);
-      const existingMemberIds = new Set((activeChat?.members || []).map((m) => m.id));
-      const filtered = users.filter((u) => !existingMemberIds.has(u.id));
-      setAvailableAddUsers(filtered);
-    } catch (err) {
-      console.error('Failed to search users:', err);
-      setAvailableAddUsers([]);
-    } finally {
-      setIsLoadingAddUsers(false);
-    }
+    addSearchTimerRef.current = window.setTimeout(async () => {
+      try {
+        const users = await api.searchUsers(trimmed);
+        if (currentSeq !== addSearchSeqRef.current) return;
+        const existingMemberIds = new Set((activeChat?.members || []).map((m) => m.id));
+        setAvailableAddUsers(users.filter((u) => !existingMemberIds.has(u.id)));
+      } catch (err) {
+        if (currentSeq !== addSearchSeqRef.current) return;
+        console.error('Failed to search users:', err);
+        setAvailableAddUsers([]);
+      } finally {
+        if (currentSeq === addSearchSeqRef.current) {
+          setIsLoadingAddUsers(false);
+        }
+      }
+    }, 200);
   };
 
   const handleOpenAddMembers = () => {
@@ -100,17 +175,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
     setSelectedAddUsers([]);
     setAddMembersSearchQuery('');
     setAvailableAddUsers([]);
+    addSearchSeqRef.current += 1;
     setShowAddMembersModal(true);
   };
 
   const toggleAddUserSelection = (u: User) => {
     setSelectedAddUsers((prev) => {
       const exists = prev.some((item) => item.id === u.id);
-      if (exists) {
-        return prev.filter((item) => item.id !== u.id);
-      } else {
-        return [...prev, u];
-      }
+      return exists ? prev.filter((item) => item.id !== u.id) : [...prev, u];
     });
   };
 
@@ -197,7 +269,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
               </h3>
               <p className="text-[11px] sm:text-[12px] truncate leading-tight">
                 {activeChat.isGroup ? (
-                  <span className="text-[#94a3b8]">{(activeChat.members || []).length} участников</span>
+                  <span className="text-[#94a3b8]">{formatMembersCount(members.length)}</span>
                 ) : (
                   <span className="text-[#94a3b8]">@{otherMember?.username || 'user'}</span>
                 )}
@@ -329,13 +401,18 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
 
       <div ref={messagesContainerRef} className="flex-1 overflow-y-auto messenger-wallpaper px-2 sm:px-4 py-3 flex flex-col">
         <div className="max-w-4xl mx-auto w-full flex-1 flex flex-col min-h-0">
-          <div className="flex justify-center my-2 select-none sticky top-1 z-0 pointer-events-none">
-            <span className="tg-date-badge text-[12px] font-medium px-3 py-1 rounded-full shadow-sm pointer-events-none">
-              {messages.length > 0
-                ? formatDateDivider(messages[0].createdAt)
-                : 'Сегодня'}
-            </span>
-          </div>
+          {hasMoreMessages && !messageSearch.trim() && !isLoadingMessages && (
+            <div className="flex justify-center my-2">
+              <button
+                type="button"
+                onClick={handleLoadOlder}
+                disabled={isLoadingOlderMessages}
+                className="px-3.5 py-1.5 rounded-full text-xs font-medium bg-[#17223b] hover:bg-[#1e293b] text-[#94a3b8] hover:text-[#f8fafc] border border-[#1e293b] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {isLoadingOlderMessages ? 'Загрузка...' : 'Загрузить ранние сообщения'}
+              </button>
+            </div>
+          )}
 
           <div className="flex-1 flex flex-col min-h-0 mt-auto">
             {isLoadingMessages ? (
@@ -343,22 +420,39 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
                 Загрузка сообщений...
               </div>
             ) : displayedMessages.length > 0 ? (
-              displayedMessages.map((msg) => {
-                const effectiveUsername = msg.senderUsername || activeChat.members?.find((m) => m.id === msg.senderId)?.username;
-                const isOutgoing = msg.isOutgoing ?? (msg.senderId === user?.id || (!!effectiveUsername && effectiveUsername === user?.username));
+              displayedMessages.map((msg, idx) => {
+                const prevDateKey = idx > 0 ? getMessageDateKey(displayedMessages[idx - 1].createdAt) : null;
+                const currDateKey = getMessageDateKey(msg.createdAt);
+                const showDateDivider = idx === 0 || currDateKey !== prevDateKey;
+                const dateLabel = formatDateDivider(msg.createdAt);
+
+                const effectiveUsername =
+                  msg.senderUsername || activeChat.members?.find((m) => m.id === msg.senderId)?.username;
+                const isOutgoing =
+                  msg.isOutgoing ??
+                  (msg.senderId === user?.id || (!!effectiveUsername && effectiveUsername === user?.username));
+
                 return (
-                  <MessageBubble
-                    key={msg.id}
-                    message={msg.senderUsername ? msg : { ...msg, senderUsername: effectiveUsername }}
-                    isOutgoing={isOutgoing}
-                    showSenderHeader={activeChat.isGroup}
-                    onRetry={retryMessage}
-                  />
+                  <React.Fragment key={msg.id}>
+                    {showDateDivider && dateLabel && (
+                      <div className="flex justify-center my-2.5 select-none pointer-events-none">
+                        <span className="tg-date-badge text-[12px] font-medium px-3 py-1 rounded-full shadow-sm">
+                          {dateLabel}
+                        </span>
+                      </div>
+                    )}
+                    <MessageBubble
+                      message={msg.senderUsername ? msg : { ...msg, senderUsername: effectiveUsername }}
+                      isOutgoing={isOutgoing}
+                      showSenderHeader={activeChat.isGroup}
+                      onRetry={retryMessage}
+                    />
+                  </React.Fragment>
                 );
               })
             ) : (
               <div className="text-center py-12 text-[#708499] text-sm">
-                Сообщений пока нет. Начните беседу!
+                {messageSearch.trim() ? 'Совпадений не найдено.' : 'Сообщений пока нет. Начните беседу!'}
               </div>
             )}
 
@@ -413,7 +507,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
                 <div className="flex items-center justify-between">
                   <p className="text-sm font-medium text-[#f8fafc]">Участники группы</p>
                   <span className="text-[11px] text-[#94a3b8]">
-                    {members.length} {members.length === 1 ? 'участник' : members.length < 5 ? 'участника' : 'участников'}
+                    {formatMembersCount(members.length)}
                   </span>
                 </div>
                 <div className="space-y-1.5 max-h-48 overflow-y-auto">
