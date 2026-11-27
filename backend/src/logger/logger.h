@@ -2,7 +2,7 @@
 
 #include <fmt/core.h>
 
-#include <chrono>
+#include <atomic>
 #include <fstream>
 #include <memory>
 #include <mutex>
@@ -17,22 +17,16 @@ enum class LogLevel {
     ERROR = 3
 };
 
-enum class LogFormat {
-    TEXT = 0,
-    JSON = 1
-};
-
 class Logger {
 public:
-    static void init(LogLevel level = LogLevel::INFO, const std::string& log_file_path = "", LogFormat format = LogFormat::TEXT);
-    static void init(const std::string& level_str, const std::string& log_file_path = "", const std::string& format_str = "text");
+    static void init(LogLevel level = LogLevel::INFO, const std::string& log_file_path = "");
+    static void init(const std::string& level_str, const std::string& log_file_path = "");
 
     static LogLevel parse_level(std::string_view level_str);
-    static LogFormat parse_format(std::string_view format_str);
 
     template <typename... Args>
     static void log(LogLevel level, fmt::format_string<Args...> fmt_str, Args&&... args) {
-        if (level < current_level_) {
+        if (level < current_level_.load(std::memory_order_relaxed)) {
             return;
         }
         std::string message = fmt::format(fmt_str, std::forward<Args>(args)...);
@@ -62,22 +56,19 @@ public:
 private:
     static void write_log(LogLevel level, const std::string& message);
 
-    inline static LogLevel current_level_{LogLevel::INFO};
-    inline static LogFormat current_format_{LogFormat::TEXT};
+    inline static std::atomic<LogLevel> current_level_{LogLevel::INFO};
     inline static std::mutex mutex_{};
     inline static std::unique_ptr<std::ofstream> file_stream_{nullptr};
 };
 
-// Logger initialization helpers
-inline void init_logger(LogLevel level = LogLevel::INFO, const std::string& log_file_path = "", LogFormat format = LogFormat::TEXT) {
-    Logger::init(level, log_file_path, format);
+inline void init_logger(LogLevel level = LogLevel::INFO, const std::string& log_file_path = "") {
+    Logger::init(level, log_file_path);
 }
 
-inline void init_logger(const std::string& level_str, const std::string& log_file_path = "", const std::string& format_str = "text") {
-    Logger::init(level_str, log_file_path, format_str);
+inline void init_logger(const std::string& level_str, const std::string& log_file_path = "") {
+    Logger::init(level_str, log_file_path);
 }
 
-// Logging macros
 #define LOG_DEBUG(...) Logger::debug(__VA_ARGS__)
 #define LOG_INFO(...)  Logger::info(__VA_ARGS__)
 #define LOG_WARN(...)  Logger::warn(__VA_ARGS__)

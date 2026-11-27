@@ -1,5 +1,8 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
 import { AlertCircle, RefreshCw } from 'lucide-react';
+import { createLogger } from '../utils/logger';
+
+const log = createLogger('UI');
 
 interface Props {
   children: ReactNode;
@@ -21,7 +24,7 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error('Uncaught error caught by ErrorBoundary:', error, errorInfo);
+    log.error('Uncaught error caught by ErrorBoundary:', error, errorInfo);
   }
 
   private handleReload = () => {

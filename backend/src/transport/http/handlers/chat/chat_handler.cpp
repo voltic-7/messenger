@@ -20,7 +20,7 @@ namespace transport::http {
         }
     }
 
-    void ChatHandler::registerRoutes(crow::SimpleApp& app,
+    void ChatHandler::registerRoutes(transport::AppType& app,
                                    service::ChatService& chatService,
                                    transport::ws::WsConnectionManager* wsManager) {
 
@@ -39,7 +39,7 @@ namespace transport::http {
                     }
                     return jsonResponse(200, res);
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Failed to get chat list: {}", e.what());
+                    LOG_ERROR("[Chat] Get chat list failed error=\"{}\"", e.what());
                     return errorResponse(500, "Internal server error");
                 }
             });
@@ -90,7 +90,10 @@ namespace transport::http {
                         };
                     }
 
-                    if (wsManager && res.value("isGroup", isGroup)) {
+                    bool actualGroup = res.value("isGroup", isGroup);
+                    LOG_INFO("[Chat] Ready chat={} group={} members={}", chatId, actualGroup, res["members"].size());
+
+                    if (wsManager && actualGroup) {
                         json chatNotice = {
                             {"type", "chat.created"},
                             {"payload", res}
@@ -106,7 +109,7 @@ namespace transport::http {
                     return jsonResponse(201, res);
 
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Failed to create chat: {}", e.what());
+                    LOG_WARN("[Chat] Create chat failed error=\"{}\"", e.what());
                     return errorResponse(400, "Invalid request format");
                 }
             });
@@ -146,7 +149,7 @@ namespace transport::http {
                     return jsonResponse(200, res);
 
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Failed to get message history for chat {}: {}", chatId, e.what());
+                    LOG_ERROR("[Chat] Get history failed chat={} error=\"{}\"", chatId, e.what());
                     return errorResponse(500, "Internal server error");
                 }
             });
@@ -188,6 +191,8 @@ namespace transport::http {
                         return errorResponse(500, "Failed to save message");
                     }
 
+                    LOG_INFO("[Chat] Message sent via HTTP msg={} chat={} sender={}", savedOpt->id, chatId, currentUserId);
+
                     json res = {
                         {"id", savedOpt->id},
                         {"chatId", chatId},
@@ -215,7 +220,7 @@ namespace transport::http {
 
                     return jsonResponse(201, res);
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Failed to send message to chat {}: {}", chatId, e.what());
+                    LOG_WARN("[Chat] HTTP send failed chat={} error=\"{}\"", chatId, e.what());
                     return errorResponse(400, "Bad request");
                 }
             });
@@ -241,6 +246,7 @@ namespace transport::http {
                     }
 
                     auto readPairs = chatService.markMessagesAsRead(chatId, currentUserId, messageId);
+                    LOG_DEBUG("[Chat] Marked read chat={} user={} count={}", chatId, currentUserId, readPairs.size());
 
                     if (wsManager && !readPairs.empty()) {
                         for (const auto& [readMsgId, originalSenderId] : readPairs) {
@@ -264,7 +270,7 @@ namespace transport::http {
                         {"markedCount", readPairs.size()}
                     });
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Failed to mark messages as read in chat {}: {}", chatId, e.what());
+                    LOG_ERROR("[Chat] Mark read failed chat={} error=\"{}\"", chatId, e.what());
                     return errorResponse(500, "Internal server error");
                 }
             });
@@ -308,6 +314,8 @@ namespace transport::http {
                         return errorResponse(404, "Chat not found");
                     }
 
+                    LOG_INFO("[Chat] Members added chat={} added={} by={}", chatId, userIds.size(), currentUserId);
+
                     json res = chatToJson(*chatOpt);
                     res["status"] = "success";
 
@@ -338,7 +346,7 @@ namespace transport::http {
 
                     return jsonResponse(200, res);
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Failed to add members to chat {}: {}", chatId, e.what());
+                    LOG_ERROR("[Chat] Add members failed chat={} error=\"{}\"", chatId, e.what());
                     return errorResponse(500, "Internal server error");
                 }
             });
@@ -384,6 +392,8 @@ namespace transport::http {
                         return errorResponse(403, "Forbidden");
                     }
 
+                    LOG_INFO("[Chat] Keys synced chat={} updated={} by={}", chatId, updatedCount, currentUserId);
+
                     if (wsManager && updatedCount > 0) {
                         auto memberIds = chatService.getChatMemberIds(chatId);
                         json syncNotice = {
@@ -405,7 +415,7 @@ namespace transport::http {
                         {"updatedCount", updatedCount}
                     });
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Failed to sync keys in chat {}: {}", chatId, e.what());
+                    LOG_WARN("[Chat] Sync keys failed chat={} error=\"{}\"", chatId, e.what());
                     return errorResponse(400, "Invalid request format");
                 }
             });

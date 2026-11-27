@@ -42,7 +42,7 @@ namespace database {
             SavedMessageInfo info;
             info.id = res[0]["id"].as<std::string>();
             info.createdAt = res[0]["created_at"].as<std::string>();
-            LOG_INFO("[DB] Message {} from user {} saved to chat {} successfully", info.id, senderId, chatId);
+            LOG_DEBUG("[DB] Saved message={} chat={} sender={}", info.id, chatId, senderId);
             return info;
         } catch (const std::exception& e) {
             LOG_ERROR("[DB] Failed to save message to DB: {}", e.what());
@@ -252,7 +252,7 @@ namespace database {
             }
 
             txn.commit();
-            LOG_INFO("[DB] batchUpdateRecipientKeys: successfully updated {} of {} entries for chat {}", updatedCount, updates.size(), chatId);
+            LOG_DEBUG("[DB] Updated recipientKeys chat={} updated={} total={}", chatId, updatedCount, updates.size());
         } catch (const std::exception& e) {
             LOG_ERROR("[DB] Failed to batch update recipientKeys in chat {}: {}", chatId, e.what());
         }

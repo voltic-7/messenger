@@ -1,6 +1,6 @@
 #pragma once
 
-#include "crow.h"
+#include "../../app_type.h"
 #include "../hub/ws_connection_manager.h"
 #include "../handlers/ws_message_handler.h"
 
@@ -8,8 +8,7 @@ namespace transport::ws {
 
     class WsRouter {
     public:
-        // Register WebSocket route in Crow application
-        static void registerRoutes(crow::SimpleApp& app,
+        static void registerRoutes(transport::AppType& app,
                                    WsConnectionManager& connectionManager,
                                    WsMessageHandler& messageHandler);
     };

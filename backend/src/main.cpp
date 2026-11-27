@@ -1,4 +1,5 @@
 #include "logger/logger.h"
+#include "logger/crow_log_adapter.h"
 #include "config/config.h"
 
 #include "repository/connection_pool.h"
@@ -9,21 +10,21 @@
 #include "service/auth/auth_service.h"
 #include "service/chat/chat_service.h"
 
+#include "transport/app_type.h"
 #include "transport/http/http_utils.h"
 #include "transport/http/router/http_router.h"
 #include "transport/ws/hub/ws_connection_manager.h"
 #include "transport/ws/handlers/ws_message_handler.h"
 #include "transport/ws/router/ws_router.h"
 
-#include <crow.h>
-#include <nlohmann/json.hpp>
-
 int main() {
     const auto& config = InitConfig(".env");
-    init_logger(config.log_level, "", config.log_format);
+
+    static logging::CrowLogHandler crowLogHandler;
+    crow::logger::setHandler(&crowLogHandler);
+    crow::logger::setLogLevel(crow::LogLevel::Warning);
 
     uint16_t port = config.server.port;
-    LOG_INFO("[Server] Starting Messenger C++ HTTP Server on port {}...", port);
 
     std::string dbConnStr = config.db.get_connection_string();
     database::ConnectionPool dbPool(dbConnStr, 10);
@@ -38,7 +39,7 @@ int main() {
     transport::ws::WsConnectionManager wsManager;
     transport::ws::WsMessageHandler wsHandler(wsManager, messageRepo, &chatRepo);
 
-    crow::SimpleApp app;
+    transport::AppType app;
     std::string corsOrigin = config.server.cors_allowed_origins;
 
     transport::http::HttpRouter::registerRoutes(app, authService, chatService, userRepo, &wsManager);
@@ -85,6 +86,7 @@ int main() {
             return resp;
         });
 
+    LOG_INFO("[Server] Listening on {}:{}", config.server.host, port);
     app.port(port).multithreaded().run();
     return 0;
 }

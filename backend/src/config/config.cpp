@@ -16,24 +16,20 @@ namespace {
         return str.substr(first, (last - first + 1));
     }
 
-    std::unordered_map<std::string, std::string> load_env_file(const std::string& file_path) {
+    std::unordered_map<std::string, std::string> load_env_file(const std::string& file_path, std::string& resolved_path) {
         std::unordered_map<std::string, std::string> env_vars;
         std::ifstream file(file_path);
+        resolved_path = file_path;
         if (!file.is_open()) {
-            // Check one directory up (e.g. running from backend/ or build/)
-            file.open("../" + file_path);
+            resolved_path = "../" + file_path;
+            file.open(resolved_path);
         }
 
         if (!file.is_open()) {
-            if (std::getenv("DB_HOST") != nullptr || std::getenv("APP_ENV") != nullptr) {
-                LOG_INFO("[Config] .env file not found, using provided environment variables");
-            } else {
-                LOG_WARN("[Config] .env file not found at path '{}', using system environment variables", file_path);
-            }
+            resolved_path.clear();
             return env_vars;
         }
 
-        LOG_INFO("[Config] Reading configuration from .env file: {}", file_path);
         std::string line;
         while (std::getline(file, line)) {
             line = trim(line);
@@ -49,7 +45,6 @@ namespace {
             std::string key = trim(line.substr(0, delimiter_pos));
             std::string value = trim(line.substr(delimiter_pos + 1));
 
-            // Strip surrounding quotes if present
             if (value.size() >= 2 &&
                 ((value.front() == '"' && value.back() == '"') ||
                  (value.front() == '\'' && value.back() == '\''))) {
@@ -89,11 +84,20 @@ std::string DatabaseConfig::get_connection_string() const {
 }
 
 AppConfig& InitConfig(const std::string& env_file_path) {
-    auto env_file = load_env_file(env_file_path);
+    std::string resolved_path;
+    auto env_file = load_env_file(env_file_path, resolved_path);
 
     g_config.app_env = get_env_or_default(env_file, "APP_ENV", "development");
-    g_config.log_level = get_env_or_default(env_file, "LOG_LEVEL", "DEBUG");
-    g_config.log_format = get_env_or_default(env_file, "LOG_FORMAT", "text");
+    g_config.log_level = get_env_or_default(env_file, "LOG_LEVEL", "INFO");
+
+    // Initialize logger first so config logs respect LOG_LEVEL
+    init_logger(g_config.log_level);
+
+    if (!resolved_path.empty()) {
+        LOG_DEBUG("[Config] Reading .env file path={}", resolved_path);
+    } else if (std::getenv("DB_HOST") == nullptr && std::getenv("APP_ENV") == nullptr) {
+        LOG_WARN("[Config] .env file not found at '{}', using defaults/system env", env_file_path);
+    }
 
     // Server configuration
     g_config.server.host = get_env_or_default(env_file, "SERVER_HOST", "0.0.0.0");
@@ -130,8 +134,8 @@ AppConfig& InitConfig(const std::string& env_file_path) {
 
     g_initialized = true;
 
-    LOG_INFO("[Config] Configuration loaded successfully: APP_ENV={}, LOG_LEVEL={}, LOG_FORMAT={}, port={}, DB={}:{}/{}",
-             g_config.app_env, g_config.log_level, g_config.log_format, g_config.server.port,
+    LOG_INFO("[Config] Loaded env={} level={} port={} db={}:{}/{}",
+             g_config.app_env, g_config.log_level, g_config.server.port,
              g_config.db.host, g_config.db.port, g_config.db.db_name);
 
     return g_config;

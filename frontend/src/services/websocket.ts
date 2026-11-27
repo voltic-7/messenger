@@ -2,6 +2,9 @@ import {
   WsEventPacket,
   WsEventType,
 } from '../types';
+import { createLogger } from '../utils/logger';
+
+const log = createLogger('WS');
 
 type EventHandler<T = unknown> = (data: T) => void;
 
@@ -106,7 +109,7 @@ class WebSocketClient {
           }
           this.emit(packet.type, packet.payload);
         } catch (err) {
-          console.error('Failed to parse WS packet:', err);
+          log.error('Failed to parse packet:', err);
         }
       };
 

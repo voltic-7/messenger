@@ -26,7 +26,9 @@ import {
 } from 'lucide-react';
 import { Modal } from './ui/Modal';
 import { Button } from './ui/Button';
+import { createLogger } from '../utils/logger';
 
+const log = createLogger('Chat');
 const LOGO_URL = '/logo.png';
 
 interface ChatWindowProps {
@@ -160,7 +162,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
         setAvailableAddUsers(users.filter((u) => !existingMemberIds.has(u.id)));
       } catch (err) {
         if (currentSeq !== addSearchSeqRef.current) return;
-        console.error('Failed to search users:', err);
+        log.error('Failed to search users:', err);
         setAvailableAddUsers([]);
       } finally {
         if (currentSeq === addSearchSeqRef.current) {
@@ -199,7 +201,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
       setSelectedAddUsers([]);
       setAddMembersSearchQuery('');
     } catch (err) {
-      console.error('Failed to add members:', err);
+      log.error('Failed to add members:', err);
     } finally {
       setIsSubmittingAddMembers(false);
     }

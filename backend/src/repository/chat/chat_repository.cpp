@@ -38,7 +38,7 @@ namespace database {
                 );
                 if (!existingChatRows.empty()) {
                     std::string existingId = existingChatRows[0]["id"].as<std::string>();
-                    LOG_INFO("[DB] Found existing direct chat: {}", existingId);
+                    LOG_DEBUG("[DB] Reused direct chat={}", existingId);
                     return existingId;
                 }
             } else if (!isGroupActual && uniqueIds.size() == 1) {
@@ -82,7 +82,7 @@ namespace database {
             }
 
             txn.commit();
-            LOG_INFO("[DB] Chat {} successfully created with {} members", chatId, uniqueIds.size());
+            LOG_DEBUG("[DB] Created chat={} members={}", chatId, uniqueIds.size());
             return chatId;
         } catch (const std::exception& e) {
             LOG_ERROR("[DB] Failed to create chat in DB: {}", e.what());
@@ -106,7 +106,7 @@ namespace database {
             }
 
             txn.commit();
-            LOG_INFO("[DB] Added {} members to chat {}", userIds.size(), chatId);
+            LOG_DEBUG("[DB] Added members chat={} count={}", chatId, userIds.size());
         } catch (const std::exception& e) {
             LOG_ERROR("[DB] Failed to add members to chat {}: {}", chatId, e.what());
         }

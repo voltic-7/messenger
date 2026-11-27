@@ -42,7 +42,7 @@ namespace transport::ws {
                 std::string uid = security::CryptoService::verifyToken(token);
                 if (!uid.empty()) {
                     connectionManager_.addConnection(uid, &conn);
-                    LOG_INFO("[WebSocket] Client authenticated, userId: {}", uid);
+                    LOG_DEBUG("[WS] Auth ok user={}", uid);
 
                     json ack = {
                         {"type", "auth_ack"},
@@ -53,6 +53,7 @@ namespace transport::ws {
                     };
                     conn.send_text(ack.dump());
                 } else {
+                    LOG_WARN("[WS] Auth rejected ip={}", conn.get_remote_ip());
                     sendWsError(conn, "Invalid auth token");
                 }
                 return;
@@ -72,12 +73,13 @@ namespace transport::ws {
                 }
 
                 if (chatRepo_ && !chatRepo_->isMember(chatId, senderUserId)) {
+                    LOG_WARN("[WS] Read forbidden chat={} user={}", chatId, senderUserId);
                     sendWsError(conn, "Forbidden: you are not a member of this chat");
                     return;
                 }
 
                 auto readPairs = messageRepo_.markMessagesAsRead(chatId, senderUserId, msgId);
-                LOG_INFO("[WebSocket] Messages marked as read in chat {}: count={}", chatId, readPairs.size());
+                LOG_DEBUG("[WS] Read chat={} user={} count={}", chatId, senderUserId, readPairs.size());
 
                 for (const auto& [readMsgId, originalSenderId] : readPairs) {
                     if (!originalSenderId.empty()) {
@@ -149,7 +151,7 @@ namespace transport::ws {
                     }
 
                     if (!isMember) {
-                        LOG_WARN("[WebSocket] Access denied: user {} is not a member of chat {}", senderUserId, chatId);
+                        LOG_WARN("[WS] Forbidden chat={} user={}", chatId, senderUserId);
                         sendWsError(conn, "Forbidden: you are not a member of this chat");
                         return;
                     }
@@ -157,13 +159,13 @@ namespace transport::ws {
                     recipientIds.push_back(recipientId);
                 }
 
-                LOG_INFO("[WebSocket] Message from user '{}' to chat '{}'", senderUserId, chatId);
-
                 auto savedOpt = messageRepo_.saveMessage(senderUserId, chatId, text);
                 if (!savedOpt.has_value()) {
                     sendWsError(conn, "Failed to save message");
                     return;
                 }
+
+                LOG_INFO("[WS] Message sent msg={} chat={} sender={}", savedOpt->id, chatId, senderUserId);
 
                 json outgoingJson = {
                     {"type", (type == "chat.send_message") ? "chat.new_message" : "message"},
@@ -196,10 +198,12 @@ namespace transport::ws {
                 return;
             }
 
+            LOG_WARN("[WS] Unsupported packet type=\"{}\" user={}", type, senderUserId.empty() ? "anonymous" : senderUserId);
             sendWsError(conn, "Unsupported packet type");
 
         } catch (const std::exception& e) {
-            LOG_ERROR("[WebSocket] Error processing message: {}", e.what());
+            LOG_ERROR("[WS] Message parse error user={} error=\"{}\"",
+                      senderUserId.empty() ? "anonymous" : senderUserId, e.what());
             sendWsError(conn, "Invalid message format");
         }
     }

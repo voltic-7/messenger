@@ -17,6 +17,9 @@ import { Button } from './ui/Button';
 import { User } from '../types';
 import { api } from '../services/api';
 import { getInitials, getAvatarColors } from '../utils/formatters';
+import { createLogger } from '../utils/logger';
+
+const log = createLogger('Chat');
 
 interface ChatListProps {
   onChatSelected?: () => void;
@@ -84,7 +87,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
         setFoundUsers(users.filter((u) => u.id !== user?.id));
       } catch (err) {
         if (seq !== directSearchSeqRef.current) return;
-        console.error('Failed to search users:', err);
+        log.error('Failed to search users:', err);
       } finally {
         if (seq === directSearchSeqRef.current) {
           setIsSearchingUsers(false);
@@ -101,7 +104,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
       setFoundUsers([]);
       onChatSelected?.();
     } catch (err) {
-      console.error('Failed to create chat:', err);
+      log.error('Failed to create chat:', err);
     }
   };
 
@@ -126,7 +129,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
         setAvailableGroupUsers(users.filter((u) => u.id !== user?.id));
       } catch (err) {
         if (seq !== groupSearchSeqRef.current) return;
-        console.error('Failed to search users for group:', err);
+        log.error('Failed to search users for group:', err);
         setAvailableGroupUsers([]);
       } finally {
         if (seq === groupSearchSeqRef.current) {
@@ -165,7 +168,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
       setGroupUserSearchQuery('');
       onChatSelected?.();
     } catch (err) {
-      console.error('Failed to create group:', err);
+      log.error('Failed to create group:', err);
     } finally {
       setIsCreatingGroup(false);
     }

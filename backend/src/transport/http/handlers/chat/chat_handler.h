@@ -1,6 +1,6 @@
 #pragma once
 
-#include <crow.h>
+#include "../../../app_type.h"
 #include "../../../../service/chat/chat_service.h"
 
 namespace transport::ws {
@@ -11,7 +11,7 @@ namespace transport::http {
 
     class ChatHandler {
     public:
-        static void registerRoutes(crow::SimpleApp& app,
+        static void registerRoutes(transport::AppType& app,
                                    service::ChatService& chatService,
                                    transport::ws::WsConnectionManager* wsManager = nullptr);
     };

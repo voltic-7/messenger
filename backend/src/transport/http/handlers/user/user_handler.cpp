@@ -7,7 +7,7 @@ using json = nlohmann::json;
 
 namespace transport::http {
 
-    void UserHandler::registerRoutes(crow::SimpleApp& app, database::UserRepository& userRepo) {
+    void UserHandler::registerRoutes(transport::AppType& app, database::UserRepository& userRepo) {
 
         CROW_ROUTE(app, "/api/users")
             .methods(crow::HTTPMethod::GET)([&userRepo](const crow::request& req) {
@@ -23,7 +23,7 @@ namespace transport::http {
                     }
                     return jsonResponse(200, res);
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Failed to search users: {}", e.what());
+                    LOG_ERROR("[HTTP] Search users failed error=\"{}\"", e.what());
                     return errorResponse(500, "Internal server error");
                 }
             });
@@ -73,7 +73,7 @@ namespace transport::http {
 
                     return jsonResponse(200, userToJson(*userOpt));
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Failed to get user {}: {}", userId, e.what());
+                    LOG_ERROR("[HTTP] Get user failed user={} error=\"{}\"", userId, e.what());
                     return errorResponse(500, "Internal server error");
                 }
             });

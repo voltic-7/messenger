@@ -12,6 +12,11 @@ import { api } from '../services/api';
 import { wsClient } from '../services/websocket';
 import { useAuth } from './AuthContext';
 import { CryptoService } from '../security/crypto/crypto';
+import { createLogger } from '../utils/logger';
+
+const log = createLogger('Chat');
+const cryptoLog = createLogger('Crypto');
+const wsLog = createLogger('WS');
 
 const MESSAGES_PAGE_SIZE = 50;
 
@@ -292,7 +297,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const unwrappedAes = await CryptoService.decryptSessionKeyWithRsa(myWrappedKey, privKey);
             return await CryptoService.decryptAesGcm(unwrappedAes, rawContent);
           } catch (rsaErr) {
-            console.warn('Group RSA unwrapping failed:', rsaErr);
+            cryptoLog.warn('Group RSA unwrapping failed:', rsaErr);
           }
         }
         if (!myWrappedKey) {
@@ -314,7 +319,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           }
         } catch (rsaErr) {
-          console.warn('RSA unwrapping attempt failed:', rsaErr);
+          cryptoLog.warn('RSA unwrapping attempt failed:', rsaErr);
         }
       }
 
@@ -384,7 +389,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       setChats(decryptedChats);
     } catch (err) {
-      console.error('Failed to load chats:', err);
+      log.error('Failed to load chats:', err);
       if (!silent) setChats([]);
     } finally {
       if (!silent) setIsLoadingChats(false);
@@ -445,7 +450,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           api.markChatAsRead(activeChatId).catch(() => {});
         }
       } catch (err) {
-        console.error('Failed to fetch messages for chat:', activeChatId, err);
+        log.error('Failed to fetch messages for chat:', activeChatId, err);
       } finally {
         if (isCurrent) {
           setIsLoadingMessages(false);
@@ -492,7 +497,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
       }
     } catch (err) {
-      console.error('Failed to load older messages:', err);
+      log.error('Failed to load older messages:', err);
     } finally {
       setIsLoadingOlderMessages(false);
     }
@@ -666,7 +671,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           );
         }
       } catch (err) {
-        console.warn('Failed to reload messages on chat.keys_synced:', err);
+        log.warn('Failed to reload messages on chat.keys_synced:', err);
       }
     };
     const unsubKeysSynced = wsClient.on('chat.keys_synced', handleKeysSynced);
@@ -746,7 +751,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const unsubRead2 = wsClient.on('read', handleReadReceipt);
 
     const handleWsError = (errPayload: any) => {
-      console.warn('[WebSocket Error]:', errPayload);
+      wsLog.warn('Server error packet:', errPayload);
     };
     const unsubErr = wsClient.on('error', handleWsError);
 
@@ -832,7 +837,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const persisted = await api.sendMessage(targetChatId, networkPayload);
         updateMessageStatus(targetChatId, clientMsgId, 'sent', persisted.id);
       } catch (err) {
-        console.error('Failed to send message via HTTP fallback:', err);
+        log.error('Failed to send message via HTTP fallback:', err);
         updateMessageStatus(targetChatId, clientMsgId, 'failed');
       }
     },
@@ -851,7 +856,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         networkPayload = await encryptMessageContent(plaintext, currentChat);
       } catch (encErr) {
-        console.error('E2EE encryption failed:', encErr);
+        cryptoLog.error('E2EE encryption failed:', encErr);
         updateMessageStatus(targetChatId, clientMsgId, 'failed');
         return;
       }
@@ -1049,7 +1054,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 const pubKey = await CryptoService.importPublicKeyPem(member.publicKey);
                 importedMemberKeys.push({ userId: member.id, cryptoKey: pubKey });
               } catch (pubErr) {
-                console.warn(`Failed to import public key for member ${member.id}:`, pubErr);
+                cryptoLog.warn(`Failed to import public key for member ${member.id}:`, pubErr);
               }
             }
 
@@ -1093,7 +1098,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
                     }
                   }
                 } catch (unwrapErr) {
-                  console.warn(`Failed to re-wrap key for message ${msg.id}:`, unwrapErr);
+                  cryptoLog.warn(`Failed to re-wrap key for message ${msg.id}:`, unwrapErr);
                 }
               }
 
@@ -1124,7 +1129,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           }
         } catch (syncErr) {
-          console.warn('Background E2EE key sync encountered an error:', syncErr);
+          cryptoLog.warn('Background E2EE key sync encountered an error:', syncErr);
         }
       }
     },

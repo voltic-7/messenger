@@ -1,3 +1,10 @@
+{
+	log {
+		format console
+		level WARN
+	}
+}
+
 messenger-tip.duckdns.org {
 	reverse_proxy frontend:80
 }

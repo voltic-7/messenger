@@ -3,6 +3,10 @@ import { User, KeyPairData, UserCredentials } from '../types';
 import { api, ApiError } from '../services/api';
 import { wsClient } from '../services/websocket';
 import { CryptoService } from '../security/crypto/crypto';
+import { createLogger } from '../utils/logger';
+
+const log = createLogger('Auth');
+const cryptoLog = createLogger('Crypto');
 
 interface AuthContextType {
   user: User | null;
@@ -72,7 +76,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setSessionAesBase64(base64Aes);
       }
     } catch (err) {
-      console.error('Failed to init crypto in AuthProvider:', err);
+      cryptoLog.error('Failed to init crypto:', err);
     }
   }, []);
 
@@ -95,7 +99,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           try {
             await initCryptoForUser(parsedUser.username);
           } catch (cryptoErr) {
-            console.warn('Crypto init notice during session restore:', cryptoErr);
+            cryptoLog.warn('Crypto init notice during session restore:', cryptoErr);
           }
 
           wsClient.connect(savedToken);
@@ -114,7 +118,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               }
             });
         } catch (err) {
-          console.error('Session restoration failed:', err);
+          log.error('Session restoration failed:', err);
           if (isMounted) {
             logout();
           }
@@ -151,7 +155,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           localStorage.setItem(`messenger_keys_${credentials.username}`, JSON.stringify(restoredKeys));
           setKeysData(restoredKeys);
         } catch (decErr) {
-          console.error('Failed to decrypt and restore private key:', decErr);
+          cryptoLog.error('Failed to decrypt and restore private key:', decErr);
         }
       }
 
