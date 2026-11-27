@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "test": "vitest run tests/components tests/hooks tests/utils",
+    "test": "vitest run tests/components tests/crypto tests/utils",
     "test:e2e": "vitest run tests/e2e_scenarios.test.ts",
     "preview": "vite preview"
   },

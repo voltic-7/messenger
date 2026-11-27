@@ -19,7 +19,7 @@
     color: var(--tg-text-primary);
   }
 
-  /* Custom sleek scrollbar */
+  /* Scrollbar */
   ::-webkit-scrollbar {
     width: 5px;
     height: 5px;
@@ -44,7 +44,7 @@
     radial-gradient(circle at 0% 100%, rgba(0, 102, 255, 0.04) 0%, transparent 40%);
 }
 
-/* Message Bubble Tail Shapes */
+/* Message bubble tails */
 .bubble-tail-out {
   border-bottom-right-radius: 4px !important;
 }
@@ -53,7 +53,7 @@
   border-bottom-left-radius: 4px !important;
 }
 
-/* Date Divider Badge */
+/* Date divider */
 .tg-date-badge {
   background: rgba(15, 23, 42, 0.75);
   backdrop-filter: blur(8px);
@@ -62,7 +62,7 @@
   border: 1px solid rgba(30, 41, 59, 0.8);
 }
 
-/* FAB (Floating Action Button) */
+/* Floating action button */
 .tg-fab {
   background-color: #0066ff;
   box-shadow: 0 4px 14px rgba(0, 102, 255, 0.4);
@@ -76,7 +76,7 @@
   transform: scale(0.95);
 }
 
-/* Drawer & Menu Animations */
+/* Drawer & menu animations */
 @keyframes slideDrawerIn {
   from {
     transform: translateX(-100%);
@@ -105,7 +105,7 @@
   animation: popIn 0.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Safe Area Inset Helpers */
+/* Safe area */
 .safe-top {
   padding-top: env(safe-area-inset-top, 0px);
 }
@@ -113,13 +113,13 @@
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* Dynamic Viewport Height Helpers */
+/* Dynamic viewport height */
 .h-dvh {
   height: 100vh;
   height: 100dvh;
 }
 
-/* Mobile Bottom Sheet Animations */
+/* Bottom sheet animations */
 @keyframes slideUpSheet {
   from {
     transform: translateY(100%);

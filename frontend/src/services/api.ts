@@ -83,7 +83,6 @@ class ApiClient {
     }
   }
 
-  // Public API Methods
   async register(credentials: UserCredentials & { publicKey?: string; encryptedPrivateKey?: string }): Promise<AuthResponse> {
     const res = await this.request<AuthResponse>('/auth/register', {
       method: 'POST',

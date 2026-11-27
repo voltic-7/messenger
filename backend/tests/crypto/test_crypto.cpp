@@ -76,9 +76,7 @@ void testJwtExpiration() {
 }
 
 int main() {
-    std::cout << "\n==========================================" << std::endl;
-    std::cout << "   RUNNING MESSENGER CRYPTO & JWT TESTS   " << std::endl;
-    std::cout << "==========================================" << std::endl;
+    std::cout << "Running crypto & JWT tests..." << std::endl;
 
     try {
         testPasswordHashing();
@@ -86,7 +84,7 @@ int main() {
         testJwtTamperingProtection();
         testJwtExpiration();
 
-        std::cout << "\n>>> ALL CRYPTO TESTS PASSED SUCCESSFULLY! <<<\n" << std::endl;
+        std::cout << "All crypto tests passed." << std::endl;
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "\n[FAIL] Exception during tests: " << e.what() << std::endl;

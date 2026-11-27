@@ -25,7 +25,7 @@ namespace transport::ws {
     private:
         std::unordered_map<std::string, std::unordered_set<crow::websocket::connection*>> userConnections_;
         std::unordered_map<crow::websocket::connection*, std::string> connToUser_;
-        std::mutex mutex_; // Thread safety mutex
+        std::mutex mutex_;
     };
 
 } // namespace transport::ws

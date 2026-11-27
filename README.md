@@ -26,7 +26,6 @@
 ├── backend/           # C++17 сервер (Crow, сервисы, репозитории, crypto-тесты)
 ├── frontend/          # React + TypeScript клиент и Web Crypto шифрование
 ├── migrations/        # SQL-миграции схемы PostgreSQL
-├── scripts/           # Скрипты проверки состояния сервисов (health-check)
 ├── Caddyfile          # Конфигурация Caddy для продового домена и авто-HTTPS
 └── docker-compose.yml # Сборка и запуск всех сервисов
 ```

@@ -314,9 +314,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             try {
               const unwrappedAes = await CryptoService.decryptSessionKeyWithRsa(wrappedKeyStr, privKey);
               return await CryptoService.decryptAesGcm(unwrappedAes, rawContent);
-            } catch {
-              // Try next key if this one wasn't for this private key
-            }
+            } catch {}
           }
         } catch (rsaErr) {
           cryptoLog.warn('RSA unwrapping attempt failed:', rsaErr);
@@ -326,9 +324,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (sessionAesKey) {
         try {
           return await CryptoService.decryptAesGcm(sessionAesKey, rawContent);
-        } catch {
-          // Continue to unavailable marker
-        }
+        } catch {}
       }
 
       return rawContent.length > 60 && rawContent.includes('ciphertext')
@@ -407,7 +403,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [user, keysData?.privateKeyPem, refreshChats]);
 
-  // Load and decrypt messages when active chat changes
   useEffect(() => {
     let isCurrent = true;
 
@@ -503,7 +498,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [hasMoreMap, isLoadingOlderMessages, decryptMessageBatch]);
 
-  // WebSocket event subscriptions with real-time E2EE decryption
   useEffect(() => {
     if (!user) return;
 
@@ -1025,7 +1019,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       await refreshChats(true);
 
-      // Client-side E2EE Key Re-wrapping across full chat history
       if (user?.id && keysData?.privateKeyPem && userIds.length > 0) {
         try {
           const newMembers = (updatedChat.members || []).filter(

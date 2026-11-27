@@ -1,4 +1,3 @@
-// Formats date into a user-friendly timestamp
 export function formatMessageTime(dateString: string): string {
   const date = new Date(dateString);
   if (isNaN(date.getTime())) return '';
@@ -53,7 +52,6 @@ export function formatMembersCount(count: number): string {
   return `${count} участников`;
 }
 
-// Generates 1-2 uppercase characters from name
 export function getInitials(name?: string): string {
   if (!name) return '??';
   const clean = name.trim();

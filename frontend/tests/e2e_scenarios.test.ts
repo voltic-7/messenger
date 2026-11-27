@@ -52,7 +52,6 @@ function initWsClient(user: TestUser): Promise<void> {
     }, 5000);
 
     ws.onopen = () => {
-      // Send auth packet
       ws.send(JSON.stringify({
         type: 'auth',
         payload: { token: user.token }
@@ -63,7 +62,6 @@ function initWsClient(user: TestUser): Promise<void> {
       try {
         const data = JSON.parse(event.data.toString());
 
-        // Check if any waiter matches
         let matched = false;
         for (let i = user.wsWaiters.length - 1; i >= 0; i--) {
           const waiter = user.wsWaiters[i];
@@ -97,7 +95,6 @@ function initWsClient(user: TestUser): Promise<void> {
 }
 
 function waitForWsEvent(user: TestUser, filter: (msg: any) => boolean, timeoutMs: number = 6000): Promise<any> {
-  // Check already received messages
   const existingIndex = user.wsMessages.findIndex(filter);
   if (existingIndex !== -1) {
     const [msg] = user.wsMessages.splice(existingIndex, 1);
@@ -153,7 +150,7 @@ async function decryptMessageForUser(user: TestUser, rawContent: string): Promis
   return await CryptoService.decryptAesGcm(unwrappedAes, JSON.stringify(payload));
 }
 
-describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
+describe('E2EE Messenger API & WebSocket', () => {
   let alice: TestUser;
   let bob: TestUser;
   let charlie: TestUser;
@@ -170,14 +167,12 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
   });
 
   afterAll(async () => {
-    // Close WebSockets
     [alice, bob, charlie, mallory].forEach((u) => {
       if (u?.ws && u.ws.readyState === WebSocket.OPEN) {
         u.ws.close();
       }
     });
 
-    // Cleanup database as requested by user
     try {
       console.log('Cleaning test data from database...');
       execSync('docker exec messenger_db psql -U postgres -d messenger_db -c "TRUNCATE messages, chat_members, chats, users CASCADE;"', {
@@ -189,11 +184,8 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
     }
   });
 
-  // ==========================================
-  // SUITE 1: AUTHENTICATION & KEY VAULT
-  // ==========================================
-  describe('Suite 1: Registration, Auth & Zero-Knowledge Vault', () => {
-    it('TC-AUTH-01: registers Alice with RSA public key and Zero-Knowledge encrypted private key', async () => {
+  describe('Authentication & Key Vault', () => {
+    it('registers Alice with RSA public key and encrypted private key', async () => {
       const res = await fetch(`${BASE_URL}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -213,7 +205,7 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       alice.userId = data.user_id || data.user?.id;
     });
 
-    it('TC-AUTH-02: rejects duplicate username registration with 409 Conflict', async () => {
+    it('rejects duplicate username registration with 409 Conflict', async () => {
       const res = await fetch(`${BASE_URL}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -230,7 +222,7 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       expect(data.error).toBeDefined();
     });
 
-    it('TC-AUTH-03: registers Bob successfully', async () => {
+    it('registers Bob', async () => {
       const res = await fetch(`${BASE_URL}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -250,7 +242,7 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       expect(bob.userId).toBeDefined();
     });
 
-    it('TC-AUTH-04: authenticates Bob via login and verifies JWT & Zero-Knowledge Vault return', async () => {
+    it('authenticates Bob and returns encrypted private key vault', async () => {
       const res = await fetch(`${BASE_URL}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -265,7 +257,6 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       expect(data.token).toBeDefined();
       expect(data.encrypted_private_key || data.encryptedPrivateKey).toBe(bob.encryptedPrivateKey);
 
-      // Verify that client can decrypt the Zero-Knowledge Vault private key
       const decryptedPrivPem = await CryptoService.decryptPrivateKey(
         data.encrypted_private_key || data.encryptedPrivateKey,
         bob.password
@@ -273,7 +264,7 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       expect(decryptedPrivPem).toBe(bob.privateKeyPem);
     });
 
-    it('TC-AUTH-05: rejects login with incorrect password with 401 Unauthorized', async () => {
+    it('rejects login with incorrect password with 401 Unauthorized', async () => {
       const res = await fetch(`${BASE_URL}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -286,7 +277,7 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       expect(res.status).toBe(401);
     });
 
-    it('TC-AUTH-06: validates profile via /api/auth/me with Bearer token', async () => {
+    it('validates profile via /api/auth/me with Bearer token', async () => {
       const res = await fetch(`${BASE_URL}/auth/me`, {
         headers: { Authorization: `Bearer ${alice.token}` },
       });
@@ -297,7 +288,7 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       expect(data.user?.username || data.username).toBe(alice.username);
     });
 
-    it('TC-AUTH-07: searches users and fetches public key of Bob', async () => {
+    it('searches users and fetches public key', async () => {
       const searchRes = await fetch(`${BASE_URL}/users?query=${bob.username}`, {
         headers: { Authorization: `Bearer ${alice.token}` },
       });
@@ -314,17 +305,13 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
     });
   });
 
-  // ==========================================
-  // SUITE 2: DIRECT 1-ON-1 CHAT & WEBSOCKET E2EE
-  // ==========================================
-  describe('Suite 2: Direct (1-on-1) E2EE Chat & Real-Time Delivery', () => {
+  describe('Direct (1-on-1) E2EE Chat & Real-Time Delivery', () => {
     beforeAll(async () => {
-      // Connect Alice & Bob to WebSocket
       await initWsClient(alice);
       await initWsClient(bob);
     });
 
-    it('TC-DIR-01: Alice creates direct 1-on-1 chat with Bob', async () => {
+    it('creates direct 1-on-1 chat between Alice and Bob', async () => {
       const res = await fetch(`${BASE_URL}/chats`, {
         method: 'POST',
         headers: {
@@ -343,7 +330,7 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       expect(directChatId).toBeDefined();
     });
 
-    it('TC-DIR-02: deduplicates direct chats (idempotency)', async () => {
+    it('deduplicates direct chats', async () => {
       const res = await fetch(`${BASE_URL}/chats`, {
         method: 'POST',
         headers: {
@@ -361,7 +348,7 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       expect(data.id || data.chat_id).toBe(directChatId);
     });
 
-    it('TC-DIR-03: Alice sends an E2EE encrypted message to Bob over WebSocket', async () => {
+    it('delivers E2EE encrypted message over WebSocket with ACK', async () => {
       const secretText = 'Привет, Боб! Это сверхсекретное сообщение 1-на-1.';
       const encryptedPayload = await encryptMessageForRecipients(
         alice,
@@ -374,19 +361,16 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
 
       const clientMsgId = `client-${Date.now()}`;
 
-      // Set up wait for Bob to receive message
       const bobMsgPromise = waitForWsEvent(
         bob,
         (msg) => msg.type === 'message' || msg.type === 'chat.new_message'
       );
 
-      // Set up wait for Alice to receive ACK
       const aliceAckPromise = waitForWsEvent(
         alice,
         (msg) => msg.type === 'message_ack' || msg.type === 'chat.message_ack'
       );
 
-      // Alice sends message
       alice.ws!.send(JSON.stringify({
         type: 'chat.send_message',
         payload: {
@@ -396,7 +380,6 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
         },
       }));
 
-      // Await delivery and ACK
       const [bobIncoming, aliceAck] = await Promise.all([bobMsgPromise, aliceAckPromise]);
 
       expect(aliceAck).toBeDefined();
@@ -406,13 +389,11 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       expect(bobIncoming).toBeDefined();
       const rawIncomingContent = bobIncoming.payload.content;
 
-      // Bob decrypts the message
       const decryptedText = await decryptMessageForUser(bob, rawIncomingContent);
       expect(decryptedText).toBe(secretText);
     });
 
-    it('TC-DIR-04: Bob marks message as read and Alice receives real-time read receipt', async () => {
-      // 1. Fetch message ID from history
+    it('marks message as read and sends real-time read receipt', async () => {
       const histRes = await fetch(`${BASE_URL}/chats/${directChatId}/messages`, {
         headers: { Authorization: `Bearer ${bob.token}` },
       });
@@ -421,13 +402,11 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       expect(messages.length).toBeGreaterThan(0);
       const targetMessageId = messages[messages.length - 1].id;
 
-      // Alice sets up listener for read receipt
       const aliceReadReceiptPromise = waitForWsEvent(
         alice,
         (msg) => msg.type === 'chat.message_read'
       );
 
-      // Bob sends read event over WebSocket
       bob.ws!.send(JSON.stringify({
         type: 'chat.read',
         payload: {
@@ -443,16 +422,13 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
     });
   });
 
-  // =========================================================================
-  // SUITE 3: GROUP CHAT LIFECYCLE & DYNAMIC MEMBERSHIP (User Detailed Flow)
-  // =========================================================================
-  describe('Suite 3: Group Chat, Dynamic Membership & History Key Re-wrapping', () => {
+  describe('Group Chat, Membership & Key Re-wrapping', () => {
     let message1Id: string;
     let message2Id: string;
     const textM1 = 'Сообщение M1: Привет, группа! Первое сообщение от Алисы.';
     const textM2 = 'Сообщение M2: Привет, Алиса! Боб в группе и отвечает.';
 
-    it('TC-GRP-01: Alice creates group chat "Research Lab" with Bob', async () => {
+    it('creates group chat "Research Lab"', async () => {
       const res = await fetch(`${BASE_URL}/chats`, {
         method: 'POST',
         headers: {
@@ -473,7 +449,7 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       expect(data.is_group || data.isGroup).toBe(true);
     });
 
-    it('TC-GRP-02: Alice sends M1 to group (encrypted for Alice and Bob)', async () => {
+    it('Alice sends M1 to group', async () => {
       const encryptedM1 = await encryptMessageForRecipients(
         alice,
         textM1,
@@ -501,12 +477,11 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       const bobIncoming = await bobM1Promise;
       message1Id = bobIncoming.payload.id || bobIncoming.payload.message_id;
 
-      // Bob decrypts M1
       const decryptedM1 = await decryptMessageForUser(bob, bobIncoming.payload.content);
       expect(decryptedM1).toBe(textM1);
     });
 
-    it('TC-GRP-03: Bob sends M2 in group; Alice receives and decrypts it', async () => {
+    it('Bob sends M2 to group', async () => {
       const encryptedM2 = await encryptMessageForRecipients(
         bob,
         textM2,
@@ -534,12 +509,11 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       const aliceIncoming = await aliceM2Promise;
       message2Id = aliceIncoming.payload.id || aliceIncoming.payload.message_id;
 
-      // Alice decrypts M2
       const decryptedM2 = await decryptMessageForUser(alice, aliceIncoming.payload.content);
       expect(decryptedM2).toBe(textM2);
     });
 
-    it('TC-GRP-04: Charlie registers in the system after M1 & M2 were sent', async () => {
+    it('registers Charlie after M1 & M2 were sent', async () => {
       const res = await fetch(`${BASE_URL}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -557,11 +531,10 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       charlie.userId = data.user_id || data.user?.id;
       expect(charlie.userId).toBeDefined();
 
-      // Connect Charlie to WebSocket
       await initWsClient(charlie);
     });
 
-    it('TC-GRP-05: Alice adds Charlie to the group chat', async () => {
+    it('Alice adds Charlie to the group chat', async () => {
       const charlieChatCreatedPromise = waitForWsEvent(
         charlie,
         (msg) => msg.type === 'chat.created' || msg.type === 'chat.members_updated'
@@ -587,7 +560,7 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       expect(wsEvent).toBeDefined();
     });
 
-    it('TC-GRP-06: Charlie attempts to read M1 & M2 BEFORE sync-keys -> cannot decrypt (E2EE guaranteed)', async () => {
+    it('Charlie cannot decrypt M1 before sync-keys', async () => {
       const histRes = await fetch(`${BASE_URL}/chats/${groupChatId}/messages`, {
         headers: { Authorization: `Bearer ${charlie.token}` },
       });
@@ -595,7 +568,6 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       const history = await histRes.json();
       expect(history.length).toBe(2);
 
-      // Charlie does NOT have a wrapped key in M1 or M2 yet
       const m1 = history.find((m: any) => m.id === message1Id);
       expect(m1).toBeDefined();
 
@@ -608,8 +580,7 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       expect(decryptFailed).toBe(true);
     });
 
-    it('TC-GRP-07: Alice executes E2EE Key Re-wrapping (sync-keys) for Charlie', async () => {
-      // Alice fetches messages M1 and M2
+    it('Alice re-wraps message keys for Charlie via sync-keys', async () => {
       const histRes = await fetch(`${BASE_URL}/chats/${groupChatId}/messages`, {
         headers: { Authorization: `Bearer ${alice.token}` },
       });
@@ -625,10 +596,7 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
         const aliceWrappedKey = payload.recipientKeys![alice.userId!];
         expect(aliceWrappedKey).toBeDefined();
 
-        // Alice unwraps session AES key
         const unwrappedAes = await CryptoService.decryptSessionKeyWithRsa(aliceWrappedKey, alicePrivKey);
-
-        // Alice re-wraps it for Charlie
         const charlieWrappedKey = await CryptoService.encryptSessionKeyWithRsa(unwrappedAes, charliePubKey);
 
         updates.push({
@@ -643,7 +611,6 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
         (msg) => msg.type === 'chat.keys_synced'
       );
 
-      // Post updates to backend
       const syncRes = await fetch(`${BASE_URL}/chats/${groupChatId}/messages/sync-keys`, {
         method: 'POST',
         headers: {
@@ -662,7 +629,7 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       expect(syncNotice).toBeDefined();
     });
 
-    it('TC-GRP-08: Charlie fetches history AFTER sync-keys -> successfully decrypts M1 and M2!', async () => {
+    it('Charlie decrypts M1 and M2 after sync-keys', async () => {
       const histRes = await fetch(`${BASE_URL}/chats/${groupChatId}/messages`, {
         headers: { Authorization: `Bearer ${charlie.token}` },
       });
@@ -679,7 +646,7 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       expect(decryptedM2).toBe(textM2);
     });
 
-    it('TC-GRP-09: Charlie sends M3 to group; Alice & Bob receive and decrypt in real time', async () => {
+    it('Charlie sends M3 to group and Alice & Bob decrypt it', async () => {
       const textM3 = 'Сообщение M3: Привет всем! Чарли присоединился к группе и видит всю историю!';
 
       const encryptedM3 = await encryptMessageForRecipients(
@@ -723,12 +690,8 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
     });
   });
 
-  // ==========================================
-  // SUITE 4: SECURITY (BOLA) & NEGATIVE TESTS
-  // ==========================================
-  describe('Suite 4: Security (BOLA Protection) & Edge Rejection', () => {
+  describe('Authorization (BOLA) & Negative Cases', () => {
     beforeAll(async () => {
-      // Register Mallory (outsider)
       const res = await fetch(`${BASE_URL}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -745,7 +708,7 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       await initWsClient(mallory);
     });
 
-    it('TC-SEC-01: BOLA Prevention - Mallory cannot read messages from Alice & Bob group', async () => {
+    it('prevents non-member from reading group messages (403)', async () => {
       const res = await fetch(`${BASE_URL}/chats/${groupChatId}/messages`, {
         headers: { Authorization: `Bearer ${mallory.token}` },
       });
@@ -755,7 +718,7 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       expect(data.error).toContain('Forbidden');
     });
 
-    it('TC-SEC-02: BOLA Prevention - Mallory cannot send message via HTTP to group', async () => {
+    it('prevents non-member from sending group messages via HTTP (403)', async () => {
       const res = await fetch(`${BASE_URL}/chats/${groupChatId}/messages`, {
         method: 'POST',
         headers: {
@@ -770,7 +733,7 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       expect(res.status).toBe(403);
     });
 
-    it('TC-SEC-03: BOLA Prevention - Mallory cannot send message via WebSocket to group', async () => {
+    it('prevents non-member from sending group messages via WebSocket', async () => {
       const malloryErrPromise = waitForWsEvent(
         mallory,
         (msg) => msg.type === 'error'
@@ -789,7 +752,7 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       expect(errPacket.payload?.message || errPacket.error).toContain('Forbidden');
     });
 
-    it('TC-SEC-04: prevents adding members to a direct 1-on-1 chat', async () => {
+    it('prevents adding members to a direct 1-on-1 chat', async () => {
       const res = await fetch(`${BASE_URL}/chats/${directChatId}/members`, {
         method: 'POST',
         headers: {
@@ -806,7 +769,7 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       expect(data.error).toBe('Only group chats support adding members');
     });
 
-    it('TC-SEC-05: ciphertext tampering fails integrity check during AES-GCM decryption', async () => {
+    it('fails AES-GCM decryption on tampered ciphertext', async () => {
       const legitimateCiphertext = await encryptMessageForRecipients(
         alice,
         'Original authentic message',
@@ -814,9 +777,8 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       );
 
       const parsed: EncryptedPayload = JSON.parse(legitimateCiphertext);
-      // Tamper with the ciphertext bytes
       const tamperedBytes = CryptoService.base64ToUint8Array(parsed.ciphertext);
-      tamperedBytes[0] ^= 0xFF; // flip bits
+      tamperedBytes[0] ^= 0xFF;
       parsed.ciphertext = CryptoService.arrayBufferToBase64(tamperedBytes);
 
       let tamperedFailed = false;
@@ -830,11 +792,8 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
     });
   });
 
-  // ==========================================
-  // SUITE 5: ADVANCED SCENARIOS & CONCURRENCY
-  // ==========================================
-  describe('Suite 5: Advanced Scenarios, Multi-Device & Resilience', () => {
-    it('TC-ADV-01: WebSocket Heartbeat - client sends ping, server responds with pong', async () => {
+  describe('Advanced Scenarios, Multi-Device & Resilience', () => {
+    it('responds with pong to WebSocket ping', async () => {
       const pongPromise = waitForWsEvent(alice, (msg) => msg.type === 'pong');
       alice.ws!.send(JSON.stringify({ type: 'ping' }));
       const pong = await pongPromise;
@@ -842,8 +801,7 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       expect(pong.type).toBe('pong');
     });
 
-    it('TC-ADV-02: Offline Delivery - message sent while recipient is offline is persisted and decryptable on reconnect', async () => {
-      // Bob closes WebSocket
+    it('persists HTTP message sent to offline recipient for decryption after reconnect', async () => {
       bob.ws!.close();
       await new Promise((r) => setTimeout(r, 200));
 
@@ -857,7 +815,6 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
         ]
       );
 
-      // Alice sends message via HTTP while Bob is offline
       const postRes = await fetch(`${BASE_URL}/chats/${directChatId}/messages`, {
         method: 'POST',
         headers: {
@@ -870,10 +827,8 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       const postData = await postRes.json();
       const offlineMsgId = postData.id;
 
-      // Bob reconnects WebSocket
       await initWsClient(bob);
 
-      // Bob fetches messages from REST history
       const histRes = await fetch(`${BASE_URL}/chats/${directChatId}/messages`, {
         headers: { Authorization: `Bearer ${bob.token}` },
       });
@@ -886,8 +841,7 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       expect(decryptedOffline).toBe(offlineText);
     });
 
-    it('TC-ADV-03: Multi-Device Support - multiple active WebSocket connections for Alice both receive messages', async () => {
-      // Alice connects from a second device / tab
+    it('delivers messages to multiple active WebSocket connections of the same user', async () => {
       const aliceDevice2: TestUser = {
         ...alice,
         wsMessages: [],
@@ -930,7 +884,7 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       aliceDevice2.ws?.close();
     });
 
-    it('TC-ADV-04: Unauthorized WebSocket Authentication Rejection', async () => {
+    it('rejects forged JWT on WebSocket auth', async () => {
       const rogueWs = new WebSocket(WS_URL);
       const errPromise = new Promise((resolve) => {
         rogueWs.onmessage = (event) => {
@@ -955,7 +909,7 @@ describe('End-to-End E2EE Messenger Comprehensive Test Suite', () => {
       rogueWs.close();
     });
 
-    it('TC-ADV-05: Cursor Pagination - limits and before timestamp filter', async () => {
+    it('supports cursor pagination with limit', async () => {
       const pageRes = await fetch(`${BASE_URL}/chats/${directChatId}/messages?limit=2`, {
         headers: { Authorization: `Bearer ${alice.token}` },
       });
