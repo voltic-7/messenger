@@ -3,19 +3,7 @@
 @layer base {
   :root {
     --tg-bg: #0b0f19;
-    --tg-sidebar: #0f172a;
-    --tg-sidebar-hover: #1a2744;
-    --tg-sidebar-active: #172a4a;
-    --tg-header: #0f172a;
-    --tg-accent: #0066ff;
-    --tg-accent-hover: #0052cc;
-    --tg-bubble-in: #17223b;
-    --tg-bubble-out: #0066ff;
     --tg-text-primary: #f8fafc;
-    --tg-text-secondary: #94a3b8;
-    --tg-border: #1e293b;
-    --tg-badge: #0066ff;
-    --tg-online: #10b981;
   }
 
   html, body {
@@ -48,19 +36,9 @@
   }
 }
 
-/* Atmospheric Messenger Wallpaper matching brand logo (No Telegram doodles) */
 .messenger-wallpaper {
   background-color: #0b0f19;
-  background-image: 
-    radial-gradient(circle at 50% 0%, rgba(0, 102, 255, 0.12) 0%, transparent 60%),
-    radial-gradient(circle at 100% 100%, rgba(0, 102, 255, 0.06) 0%, transparent 50%),
-    radial-gradient(circle at 0% 100%, rgba(0, 102, 255, 0.04) 0%, transparent 40%);
-}
-
-/* Keep alias for compatibility */
-.telegram-wallpaper {
-  background-color: #0b0f19;
-  background-image: 
+  background-image:
     radial-gradient(circle at 50% 0%, rgba(0, 102, 255, 0.12) 0%, transparent 60%),
     radial-gradient(circle at 100% 100%, rgba(0, 102, 255, 0.06) 0%, transparent 50%),
     radial-gradient(circle at 0% 100%, rgba(0, 102, 255, 0.04) 0%, transparent 40%);
@@ -84,20 +62,6 @@
   border: 1px solid rgba(30, 41, 59, 0.8);
 }
 
-/* Search Input */
-.tg-search-input {
-  background-color: #17223b;
-  color: #f8fafc;
-  border: 1px solid #1e293b;
-  transition: all 0.2s ease;
-}
-
-.tg-search-input:focus {
-  background-color: #0f172a;
-  border-color: #0066ff;
-  box-shadow: 0 0 0 1px #0066ff;
-}
-
 /* FAB (Floating Action Button) */
 .tg-fab {
   background-color: #0066ff;
@@ -112,7 +76,7 @@
   transform: scale(0.95);
 }
 
-/* Telegram Drawer & Menu Animation */
+/* Drawer & Menu Animations */
 @keyframes slideDrawerIn {
   from {
     transform: translateX(-100%);
@@ -141,17 +105,6 @@
   animation: popIn 0.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Unread Badge */
-.tg-badge {
-  background-color: #0066ff;
-  color: #ffffff;
-}
-
-.tg-badge-muted {
-  background-color: #334155;
-  color: #94a3b8;
-}
-
 /* Safe Area Inset Helpers */
 .safe-top {
   padding-top: env(safe-area-inset-top, 0px);
@@ -159,25 +112,11 @@
 .safe-bottom {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
-.safe-left {
-  padding-left: env(safe-area-inset-left, 0px);
-}
-.safe-right {
-  padding-right: env(safe-area-inset-right, 0px);
-}
 
 /* Dynamic Viewport Height Helpers */
 .h-dvh {
   height: 100vh;
   height: 100dvh;
-}
-.min-h-dvh {
-  min-height: 100vh;
-  min-height: 100dvh;
-}
-.max-h-dvh {
-  max-height: 100vh;
-  max-height: 100dvh;
 }
 
 /* Mobile Bottom Sheet Animations */

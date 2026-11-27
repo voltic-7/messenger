@@ -26,16 +26,6 @@ void Logger::init(const std::string& level_str, const std::string& log_file_path
     init(parse_level(level_str), log_file_path, parse_format(format_str));
 }
 
-void Logger::set_level(LogLevel level) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    current_level_ = level;
-}
-
-LogLevel Logger::get_level() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return current_level_;
-}
-
 LogLevel Logger::parse_level(std::string_view level_str) {
     std::string upper;
     upper.reserve(level_str.size());
@@ -47,16 +37,6 @@ LogLevel Logger::parse_level(std::string_view level_str) {
     if (upper == "WARN" || upper == "WARNING") return LogLevel::WARN;
     if (upper == "ERROR") return LogLevel::ERROR;
     return LogLevel::INFO;
-}
-
-void Logger::set_format(LogFormat format) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    current_format_ = format;
-}
-
-LogFormat Logger::get_format() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return current_format_;
 }
 
 LogFormat Logger::parse_format(std::string_view format_str) {

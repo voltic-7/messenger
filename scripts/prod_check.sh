@@ -42,10 +42,11 @@ check_service "messenger_migrations"
 check_service "messenger_backend"
 check_service "messenger_frontend"
 check_service "messenger_swagger"
+check_service "messenger_caddy"
 
 echo ""
 echo "[2/3] Проверка HTTP эндпоинтов:"
-HEALTH_RESP=$(curl -s -m 5 http://localhost:8080/health || echo "")
+HEALTH_RESP=$(curl -s -m 5 http://127.0.0.1:8080/health || echo "")
 if echo "$HEALTH_RESP" | grep -q '"status":"healthy"'; then
     echo "  Backend Direct (:8080):      OK -> $HEALTH_RESP"
 else
@@ -53,18 +54,10 @@ else
     FAILED=1
 fi
 
-NGINX_API_RESP=$(curl -s -m 5 http://localhost/api/health || echo "")
-if echo "$NGINX_API_RESP" | grep -q '"status":"healthy"'; then
-    echo "  Nginx Proxy (:80/api):       OK -> $NGINX_API_RESP"
-else
-    echo "  Nginx Proxy (:80/api):       FAILED -> $NGINX_API_RESP"
-    FAILED=1
-fi
-
 echo ""
 echo "[3/3] Сетевые порты:"
 for port in 80 443 8080 8081; do
-    if curl -s -k -m 3 -o /dev/null "http://localhost:${port}" 2>/dev/null || curl -s -k -m 3 -o /dev/null "https://localhost:${port}" 2>/dev/null; then
+    if (echo > /dev/tcp/127.0.0.1/"$port") >/dev/null 2>&1; then
         printf "  Port %-5s: OPEN\n" "$port"
     else
         printf "  Port %-5s: CLOSED / TIMEOUT\n" "$port"

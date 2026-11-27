@@ -41,9 +41,6 @@ namespace service {
         // Add members to chat with membership check
         bool addMembers(const std::string& chatId, const std::string& requesterUserId, const std::vector<std::string>& userIds);
 
-        // Get detailed list of chat members
-        std::vector<database::ChatMemberInfo> getChatMembers(const std::string& chatId);
-
         // Synchronize recipientKeys for chat messages when members are added
         int syncMessageKeys(const std::string& chatId, const std::string& requesterUserId, const std::vector<database::RecipientKeyUpdate>& updates);
 

@@ -27,12 +27,7 @@ public:
     static void init(LogLevel level = LogLevel::INFO, const std::string& log_file_path = "", LogFormat format = LogFormat::TEXT);
     static void init(const std::string& level_str, const std::string& log_file_path = "", const std::string& format_str = "text");
 
-    static void set_level(LogLevel level);
-    static LogLevel get_level();
     static LogLevel parse_level(std::string_view level_str);
-
-    static void set_format(LogFormat format);
-    static LogFormat get_format();
     static LogFormat parse_format(std::string_view format_str);
 
     template <typename... Args>
@@ -80,12 +75,6 @@ inline void init_logger(LogLevel level = LogLevel::INFO, const std::string& log_
 
 inline void init_logger(const std::string& level_str, const std::string& log_file_path = "", const std::string& format_str = "text") {
     Logger::init(level_str, log_file_path, format_str);
-}
-
-// Development logger helper
-inline void init_dev_logger() {
-    Logger::init(LogLevel::DEBUG);
-    Logger::info("[Logger] Initialized in development mode [DEBUG]");
 }
 
 // Logging macros

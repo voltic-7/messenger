@@ -53,10 +53,6 @@ namespace service {
         return true;
     }
 
-    std::vector<database::ChatMemberInfo> ChatService::getChatMembers(const std::string& chatId) {
-        return chatRepo_.getChatMembers(chatId);
-    }
-
     int ChatService::syncMessageKeys(const std::string& chatId, const std::string& requesterUserId, const std::vector<database::RecipientKeyUpdate>& updates) {
         if (!isUserInChat(chatId, requesterUserId)) {
             return -1;

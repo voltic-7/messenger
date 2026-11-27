@@ -9,7 +9,8 @@ import {
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
-import logoUrl from '../../assets/logo.png';
+
+const LOGO_URL = '/logo.png';
 
 interface SidebarProps {
   onChatSelected?: () => void;
@@ -105,7 +106,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onChatSelected }) => {
             </div>
 
             <div className="p-3 border-t border-[#1e293b] bg-[#0b101b] text-[12px] text-[#94a3b8] flex items-center gap-2.5">
-              <img src={logoUrl} alt="Messenger" className="w-7 h-7 rounded-full object-cover shrink-0 select-none" />
+              <img src={LOGO_URL} alt="Messenger" className="w-7 h-7 rounded-full object-cover shrink-0 select-none" />
               <div className="flex flex-col gap-0.5">
                 <span className="text-[#f8fafc] font-medium leading-none">messenger</span>
                 <span className="text-[11px] leading-none">Версия 1.0.0</span>

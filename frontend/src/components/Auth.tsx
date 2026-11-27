@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { LoginForm } from './auth/LoginForm';
 import { RegisterForm } from './auth/RegisterForm';
-import logoUrl from '../assets/logo.png';
+
+const LOGO_URL = '/logo.png';
 
 export const Auth: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'login' | 'register'>('login');
@@ -14,7 +15,7 @@ export const Auth: React.FC = () => {
           {/* Logo & Header */}
           <div className="text-center mb-5 sm:mb-6">
             <div className="inline-flex items-center justify-center w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden mb-3 sm:mb-4 select-none">
-              <img src={logoUrl} alt="Messenger Logo" className="w-full h-full object-cover" />
+              <img src={LOGO_URL} alt="Messenger Logo" className="w-full h-full object-cover" />
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-[#f8fafc]">
               messenger

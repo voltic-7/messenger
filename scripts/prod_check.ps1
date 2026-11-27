@@ -38,10 +38,11 @@ Check-Service "messenger_migrations"
 Check-Service "messenger_backend"
 Check-Service "messenger_frontend"
 Check-Service "messenger_swagger"
+Check-Service "messenger_caddy"
 
 Write-Host "`n[2/3] Проверка HTTP эндпоинтов:" -ForegroundColor Yellow
 try {
-    $resp8080 = Invoke-RestMethod -Uri "http://localhost:8080/health" -TimeoutSec 5 -ErrorAction Stop
+    $resp8080 = Invoke-RestMethod -Uri "http://127.0.0.1:8080/health" -TimeoutSec 5 -ErrorAction Stop
     if ($resp8080.status -eq "healthy") {
         Write-Host "  Backend Direct (:8080):      OK -> $($resp8080 | ConvertTo-Json -Compress)" -ForegroundColor Green
     } else {
@@ -53,22 +54,10 @@ try {
     $failed = 1
 }
 
-try {
-    $respProxy = Invoke-RestMethod -Uri "http://localhost/api/health" -TimeoutSec 5 -ErrorAction Stop
-    if ($respProxy.status -eq "healthy") {
-        Write-Host "  Nginx Proxy (:80/api):       OK -> $($respProxy | ConvertTo-Json -Compress)" -ForegroundColor Green
-    } else {
-        Write-Host "  Nginx Proxy (:80/api):       UNHEALTHY -> $($respProxy | ConvertTo-Json -Compress)" -ForegroundColor Red
-        $failed = 1
-    }
-} catch {
-    Write-Host "  Nginx Proxy (:80/api):       FAILED ($($_.Exception.Message))" -ForegroundColor Yellow
-}
-
 Write-Host "`n[3/3] Сетевые порты:" -ForegroundColor Yellow
 $ports = @(80, 443, 8080, 8081)
 foreach ($p in $ports) {
-    $tcp = Test-NetConnection -ComputerName "localhost" -Port $p -WarningAction SilentlyContinue
+    $tcp = Test-NetConnection -ComputerName "127.0.0.1" -Port $p -WarningAction SilentlyContinue
     if ($tcp.TcpTestSucceeded) {
         Write-Host ("  Port {0,-5}: OPEN" -f $p) -ForegroundColor Green
     } else {

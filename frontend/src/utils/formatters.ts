@@ -124,12 +124,6 @@ export function formatDateDivider(dateString: string): string {
   return `${date.getDate()} ${months[date.getMonth()]}${date.getFullYear() !== now.getFullYear() ? ` ${date.getFullYear()}` : ''}`;
 }
 
-export function formatFingerprint(fingerprint?: string): string {
-  if (!fingerprint) return 'UNVERIFIED';
-  if (fingerprint.length <= 14) return fingerprint;
-  return `${fingerprint.slice(0, 8)}...${fingerprint.slice(-5)}`;
-}
-
 export function truncate(text: string, maxLength: number): string {
   if (text.length <= maxLength) return text;
   return `${text.slice(0, maxLength)}...`;

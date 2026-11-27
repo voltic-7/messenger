@@ -1,13 +1,6 @@
 import { User } from './user';
 import { Message } from './message';
 
-export interface ChatMember {
-  chatId: string;
-  userId: string;
-  user?: User;
-  joinedAt: string;
-}
-
 export interface Chat {
   id: string;
   isGroup: boolean;

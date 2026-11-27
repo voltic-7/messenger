@@ -26,7 +26,8 @@ import {
 } from 'lucide-react';
 import { Modal } from './ui/Modal';
 import { Button } from './ui/Button';
-import logoUrl from '../assets/logo.png';
+
+const LOGO_URL = '/logo.png';
 
 interface ChatWindowProps {
   onBack?: () => void;
@@ -208,7 +209,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onBack }) => {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-6 text-center messenger-wallpaper select-none">
         <div className="w-24 h-24 rounded-full overflow-hidden mb-4 select-none">
-          <img src={logoUrl} alt="Messenger" className="w-full h-full object-cover" />
+          <img src={LOGO_URL} alt="Messenger" className="w-full h-full object-cover" />
         </div>
         <h3 className="text-xl font-medium text-[#f8fafc] mb-2">Выберите чат</h3>
         <p className="text-sm text-[#94a3b8] max-w-xs leading-relaxed">

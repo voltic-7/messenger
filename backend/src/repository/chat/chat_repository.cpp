@@ -90,25 +90,6 @@ namespace database {
         }
     }
 
-    void ChatRepository::addMember(const std::string& chatId, const std::string& userId) {
-        if (!isValidUuid(chatId) || !isValidUuid(userId)) {
-            return;
-        }
-        try {
-            auto connHandle = pool_->acquire();
-            pqxx::work txn(*connHandle);
-
-            txn.exec_params(
-                "INSERT INTO chat_members (chat_id, user_id, joined_at) VALUES ($1::uuid, $2::uuid, NOW()) ON CONFLICT DO NOTHING;",
-                chatId, userId
-            );
-
-            txn.commit();
-        } catch (const std::exception& e) {
-            LOG_ERROR("[DB] Failed to add member {} to chat {}: {}", userId, chatId, e.what());
-        }
-    }
-
     void ChatRepository::addMembers(const std::string& chatId, const std::vector<std::string>& userIds) {
         if (userIds.empty() || !isValidUuid(chatId)) return;
         try {
@@ -313,25 +294,6 @@ namespace database {
         }
     }
 
-    bool ChatRepository::chatExists(const std::string& chatId) {
-        if (!isValidUuid(chatId)) {
-            return false;
-        }
-        try {
-            auto connHandle = pool_->acquire();
-            pqxx::nontransaction txn(*connHandle);
-
-            auto res = txn.exec_params(
-                "SELECT 1 FROM chats WHERE id = $1::uuid;",
-                chatId
-            );
-            return !res.empty();
-        } catch (const std::exception& e) {
-            LOG_ERROR("[DB] Failed to check chat existence: {}", e.what());
-            return false;
-        }
-    }
-
     std::vector<std::string> ChatRepository::getChatMemberIds(const std::string& chatId) {
         std::vector<std::string> memberIds;
         if (!isValidUuid(chatId)) {
@@ -354,38 +316,6 @@ namespace database {
             LOG_ERROR("[DB] Failed to get chat members for {}: {}", chatId, e.what());
         }
         return memberIds;
-    }
-
-    std::vector<ChatMemberInfo> ChatRepository::getChatMembers(const std::string& chatId) {
-        std::vector<ChatMemberInfo> members;
-        if (!isValidUuid(chatId)) {
-            return members;
-        }
-        try {
-            auto connHandle = pool_->acquire();
-            pqxx::nontransaction txn(*connHandle);
-
-            auto rows = txn.exec_params(
-                "SELECT u.id::text, u.username, u.public_key "
-                "FROM users u "
-                "JOIN chat_members cm ON u.id = cm.user_id "
-                "WHERE cm.chat_id = $1::uuid "
-                "ORDER BY cm.joined_at ASC;",
-                chatId
-            );
-
-            members.reserve(rows.size());
-            for (const auto& r : rows) {
-                ChatMemberInfo member;
-                member.userId = r["id"].as<std::string>();
-                member.username = r["username"].as<std::string>();
-                member.publicKey = r["public_key"].is_null() ? "" : r["public_key"].as<std::string>();
-                members.push_back(std::move(member));
-            }
-        } catch (const std::exception& e) {
-            LOG_ERROR("[DB] Failed to get detailed chat members for {}: {}", chatId, e.what());
-        }
-        return members;
     }
 
 } // namespace database

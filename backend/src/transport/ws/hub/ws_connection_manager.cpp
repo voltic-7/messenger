@@ -26,20 +26,6 @@ namespace transport::ws {
         LOG_INFO("[WebSocket] User {} connected (active connections: {})", userId, userConnections_[userId].size());
     }
 
-    void WsConnectionManager::removeConnection(const std::string& userId) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        auto uIt = userConnections_.find(userId);
-        if (uIt != userConnections_.end()) {
-            for (auto* conn : uIt->second) {
-                if (conn != nullptr) {
-                    connToUser_.erase(conn);
-                }
-            }
-            userConnections_.erase(uIt);
-            LOG_INFO("[WebSocket] User {} removed from connection manager", userId);
-        }
-    }
-
     void WsConnectionManager::removeConnectionByConn(crow::websocket::connection* conn) {
         if (!conn) return;
         std::lock_guard<std::mutex> lock(mutex_);
@@ -86,12 +72,6 @@ namespace transport::ws {
                 }
             }
         }
-    }
-
-    bool WsConnectionManager::isUserOnline(const std::string& userId) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        auto it = userConnections_.find(userId);
-        return (it != userConnections_.end() && !it->second.empty());
     }
 
 } // namespace transport::ws

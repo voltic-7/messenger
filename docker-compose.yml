@@ -97,9 +97,6 @@ services:
         VITE_WS_URL: ${VITE_WS_URL:-}
     container_name: messenger_frontend
     restart: unless-stopped
-    #ports:
-      #- "${FRONTEND_PORT:-80}:80"
-      #- "${FRONTEND_SSL_PORT:-443}:443"
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/ || exit 1"]
       interval: 15s
@@ -122,7 +119,7 @@ services:
     container_name: messenger_swagger
     restart: unless-stopped
     ports:
-      - "${SWAGGER_PORT:-8081}:8080"
+      - "127.0.0.1:${SWAGGER_PORT:-8081}:8080"
     environment:
       SWAGGER_JSON: /openapi.yaml
     volumes:

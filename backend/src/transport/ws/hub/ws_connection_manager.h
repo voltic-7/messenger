@@ -13,9 +13,6 @@ namespace transport::ws {
         // Register user connection online (supports multiple connections per user)
         void addConnection(const std::string& userId, crow::websocket::connection* conn);
 
-        // Remove all connections of user on full disconnect
-        void removeConnection(const std::string& userId);
-
         // Remove single connection on socket close
         void removeConnectionByConn(crow::websocket::connection* conn);
 
@@ -24,9 +21,6 @@ namespace transport::ws {
 
         // Send message to all active connections of a specific user
         void sendToUser(const std::string& userId, const std::string& message);
-
-        // Check if user has at least one active connection
-        bool isUserOnline(const std::string& userId);
 
     private:
         std::unordered_map<std::string, std::unordered_set<crow::websocket::connection*>> userConnections_;
