@@ -1,36 +1,26 @@
 #include "chat_handler.h"
-#include <nlohmann/json.hpp>
-#include <chrono>
-#include <iomanip>
-#include <sstream>
+#include "transport/http/http_utils.h"
 #include "logger/logger.h"
-#include "security/crypto/crypto_service.h"
 #include "../../../ws/hub/ws_connection_manager.h"
+#include <nlohmann/json.hpp>
 
 using json = nlohmann::json;
 
 namespace transport::http {
 
     namespace {
-        std::string getUserIdFromAuthHeader(const crow::request& req) {
-            std::string authHeader = req.get_header_value("Authorization");
-            if (authHeader.rfind("Bearer ", 0) == 0) {
-                std::string token = authHeader.substr(7);
-                return security::CryptoService::verifyToken(token);
+        void extractIdArray(const json& arr, std::vector<std::string>& out) {
+            for (const auto& val : arr) {
+                if (val.is_string()) {
+                    out.push_back(val.get<std::string>());
+                } else if (val.is_number()) {
+                    out.push_back(std::to_string(val.get<int64_t>()));
+                }
             }
-            return "";
-        }
-
-        std::string currentUtcIsoTimestamp() {
-            auto now = std::chrono::system_clock::now();
-            auto in_time_t = std::chrono::system_clock::to_time_t(now);
-            std::stringstream ss;
-            ss << std::put_time(std::gmtime(&in_time_t), "%Y-%m-%dT%H:%M:%SZ");
-            return ss.str();
         }
     }
 
-    void ChatHandler::registerRoutes(crow::SimpleApp& app,
+    void ChatHandler::registerRoutes(transport::AppType& app,
                                    service::ChatService& chatService,
                                    transport::ws::WsConnectionManager* wsManager) {
 
@@ -39,68 +29,18 @@ namespace transport::http {
                 try {
                     std::string currentUserId = getUserIdFromAuthHeader(req);
                     if (currentUserId.empty()) {
-                        crow::response response(crow::status::UNAUTHORIZED, "{\"error\": \"Unauthorized\"}");
-                        response.add_header("Content-Type", "application/json");
-                        response.add_header("Access-Control-Allow-Origin", "*");
-                        return response;
+                        return errorResponse(401, "Unauthorized");
                     }
 
                     auto chats = chatService.getUserChats(currentUserId);
-
                     json res = json::array();
                     for (const auto& c : chats) {
-                        json item;
-                        item["id"] = c.id;
-                        item["chat_id"] = c.id;
-                        item["isGroup"] = c.isGroup;
-                        item["is_group"] = c.isGroup;
-                        item["name"] = c.name;
-                        item["createdAt"] = c.createdAt;
-                        item["created_at"] = c.createdAt;
-                        item["unreadCount"] = c.unreadCount;
-                        item["unread_count"] = c.unreadCount;
-
-                        json members = json::array();
-                        for (const auto& m : c.members) {
-                            members.push_back({
-                                {"id", m.userId},
-                                {"userId", m.userId},
-                                {"username", m.username},
-                                {"publicKey", m.publicKey}
-                            });
-                        }
-                        item["members"] = members;
-
-                        if (!c.lastMessageContent.empty()) {
-                            item["lastMessage"] = {
-                                {"id", c.lastMessageId},
-                                {"senderId", c.lastMessageSenderId},
-                                {"sender_id", c.lastMessageSenderId},
-                                {"senderUsername", c.lastMessageSenderUsername},
-                                {"sender_username", c.lastMessageSenderUsername},
-                                {"content", c.lastMessageContent},
-                                {"encryptedContent", c.lastMessageContent},
-                                {"createdAt", c.lastMessageCreatedAt},
-                                {"created_at", c.lastMessageCreatedAt},
-                                {"isRead", c.lastMessageIsRead},
-                                {"is_read", c.lastMessageIsRead}
-                            };
-                        }
-
-                        res.push_back(item);
+                        res.push_back(chatToJson(c));
                     }
-
-                    crow::response response(res.dump());
-                    response.add_header("Content-Type", "application/json");
-                    response.add_header("Access-Control-Allow-Origin", "*");
-                    return response;
-
+                    return jsonResponse(200, res);
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Failed to get chat list: {}", e.what());
-                    crow::response response(crow::status::INTERNAL_SERVER_ERROR, "{\"error\": \"Internal server error\"}");
-                    response.add_header("Content-Type", "application/json");
-                    response.add_header("Access-Control-Allow-Origin", "*");
-                    return response;
+                    LOG_ERROR("[Chat] Get chat list failed error=\"{}\"", e.what());
+                    return errorResponse(500, "Internal server error");
                 }
             });
 
@@ -111,16 +51,10 @@ namespace transport::http {
                     std::string currentUserId = getUserIdFromAuthHeader(req);
 
                     std::vector<std::string> userIds;
-                    if (body.contains("user_ids") && body["user_ids"].is_array()) {
-                        for (const auto& val : body["user_ids"]) {
-                            if (val.is_string()) userIds.push_back(val.get<std::string>());
-                            else if (val.is_number()) userIds.push_back(std::to_string(val.get<int64_t>()));
-                        }
-                    } else if (body.contains("memberIds") && body["memberIds"].is_array()) {
-                        for (const auto& val : body["memberIds"]) {
-                            if (val.is_string()) userIds.push_back(val.get<std::string>());
-                            else if (val.is_number()) userIds.push_back(std::to_string(val.get<int64_t>()));
-                        }
+                    if (body.contains("memberIds") && body["memberIds"].is_array()) {
+                        extractIdArray(body["memberIds"], userIds);
+                    } else if (body.contains("user_ids") && body["user_ids"].is_array()) {
+                        extractIdArray(body["user_ids"], userIds);
                     }
 
                     if (!currentUserId.empty()) {
@@ -131,51 +65,39 @@ namespace transport::http {
                         if (!found) userIds.push_back(currentUserId);
                     }
 
+                    if (userIds.empty()) {
+                        return errorResponse(400, "No chat members specified");
+                    }
+
                     bool isGroup = body.value("isGroup", body.value("is_group", userIds.size() > 2));
                     std::string name = body.value("name", "");
 
                     std::string chatId = chatService.createChat(userIds, isGroup, name);
                     if (chatId.empty()) {
-                        crow::response response(crow::status::INTERNAL_SERVER_ERROR, "{\"error\": \"Failed to create chat in DB\"}");
-                        response.add_header("Content-Type", "application/json");
-                        response.add_header("Access-Control-Allow-Origin", "*");
-                        return response;
+                        return errorResponse(500, "Failed to create chat in DB");
                     }
 
+                    auto chatOpt = chatService.getChatById(chatId);
                     json res;
-                    res["id"] = chatId;
-                    res["chat_id"] = chatId;
-                    res["isGroup"] = isGroup;
-                    res["is_group"] = isGroup;
-                    res["name"] = name;
-                    res["status"] = "success";
-                    res["members"] = json::array();
-
-                    if (!currentUserId.empty()) {
-                        auto userChats = chatService.getUserChats(currentUserId);
-                        for (const auto& c : userChats) {
-                            if (c.id == chatId) {
-                                json members = json::array();
-                                for (const auto& m : c.members) {
-                                    members.push_back({
-                                        {"id", m.userId},
-                                        {"userId", m.userId},
-                                        {"username", m.username},
-                                        {"publicKey", m.publicKey}
-                                    });
-                                }
-                                res["members"] = members;
-                                res["createdAt"] = c.createdAt;
-                                res["created_at"] = c.createdAt;
-                                break;
-                            }
-                        }
+                    if (chatOpt.has_value()) {
+                        res = chatToJson(*chatOpt);
+                    } else {
+                        res = {
+                            {"id", chatId},
+                            {"isGroup", isGroup},
+                            {"name", name},
+                            {"members", json::array()}
+                        };
                     }
 
-                    if (wsManager && isGroup) {
-                        json chatNotice;
-                        chatNotice["type"] = "chat.created";
-                        chatNotice["payload"] = res;
+                    bool actualGroup = res.value("isGroup", isGroup);
+                    LOG_INFO("[Chat] Ready chat={} group={} members={}", chatId, actualGroup, res["members"].size());
+
+                    if (wsManager && actualGroup) {
+                        json chatNotice = {
+                            {"type", "chat.created"},
+                            {"payload", res}
+                        };
                         std::string noticePayload = chatNotice.dump();
                         for (const auto& memberId : userIds) {
                             if (memberId != currentUserId) {
@@ -184,20 +106,11 @@ namespace transport::http {
                         }
                     }
 
-                    crow::response response(crow::status::CREATED, res.dump());
-                    response.add_header("Content-Type", "application/json");
-                    response.add_header("Access-Control-Allow-Origin", "*");
-                    return response;
+                    return jsonResponse(201, res);
 
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Failed to create chat: {}", e.what());
-
-                    json err;
-                    err["error"] = "Invalid request format";
-                    crow::response response(crow::status::BAD_REQUEST, err.dump());
-                    response.add_header("Content-Type", "application/json");
-                    response.add_header("Access-Control-Allow-Origin", "*");
-                    return response;
+                    LOG_WARN("[Chat] Create chat failed error=\"{}\"", e.what());
+                    return errorResponse(400, "Invalid request format");
                 }
             });
 
@@ -206,17 +119,11 @@ namespace transport::http {
                 try {
                     std::string currentUserId = getUserIdFromAuthHeader(req);
                     if (currentUserId.empty()) {
-                        crow::response response(crow::status::UNAUTHORIZED, "{\"error\": \"Unauthorized\"}");
-                        response.add_header("Content-Type", "application/json");
-                        response.add_header("Access-Control-Allow-Origin", "*");
-                        return response;
+                        return errorResponse(401, "Unauthorized");
                     }
 
                     if (!chatService.isUserInChat(chatId, currentUserId)) {
-                        crow::response response(crow::status::FORBIDDEN, "{\"error\": \"Forbidden: not a chat member\"}");
-                        response.add_header("Content-Type", "application/json");
-                        response.add_header("Access-Control-Allow-Origin", "*");
-                        return response;
+                        return errorResponse(403, "Forbidden: not a chat member");
                     }
 
                     int limit = 50;
@@ -235,41 +142,15 @@ namespace transport::http {
                     }
 
                     auto messages = chatService.getChatHistory(chatId, limit, before);
-
                     json res = json::array();
                     for (const auto& msg : messages) {
-                        json m;
-                        m["id"] = msg.id;
-                        m["message_id"] = msg.id;
-                        m["sender_id"] = msg.senderId;
-                        m["senderId"] = msg.senderId;
-                        m["senderUsername"] = msg.senderUsername;
-                        m["sender_username"] = msg.senderUsername;
-                        m["chat_id"] = msg.chatId;
-                        m["chatId"] = msg.chatId;
-                        m["content"] = msg.content;
-                        m["created_at"] = msg.createdAt;
-                        m["createdAt"] = msg.createdAt;
-                        m["isRead"] = msg.isRead;
-                        m["is_read"] = msg.isRead;
-                        m["status"] = msg.isRead ? "read" : "sent";
-                        res.push_back(m);
+                        res.push_back(messageToJson(msg));
                     }
-
-                    crow::response response(res.dump());
-                    response.add_header("Content-Type", "application/json");
-                    response.add_header("Access-Control-Allow-Origin", "*");
-                    return response;
+                    return jsonResponse(200, res);
 
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Failed to get message history for chat {}: {}", chatId, e.what());
-
-                    json err;
-                    err["error"] = "Internal server error";
-                    crow::response response(crow::status::INTERNAL_SERVER_ERROR, err.dump());
-                    response.add_header("Content-Type", "application/json");
-                    response.add_header("Access-Control-Allow-Origin", "*");
-                    return response;
+                    LOG_ERROR("[Chat] Get history failed chat={} error=\"{}\"", chatId, e.what());
+                    return errorResponse(500, "Internal server error");
                 }
             });
 
@@ -278,84 +159,69 @@ namespace transport::http {
                 try {
                     std::string currentUserId = getUserIdFromAuthHeader(req);
                     if (currentUserId.empty()) {
-                        crow::response response(crow::status::UNAUTHORIZED, "{\"error\": \"Unauthorized\"}");
-                        response.add_header("Content-Type", "application/json");
-                        response.add_header("Access-Control-Allow-Origin", "*");
-                        return response;
-                    }
-
-                    if (!chatService.isUserInChat(chatId, currentUserId)) {
-                        crow::response response(crow::status::FORBIDDEN, "{\"error\": \"Forbidden: not a chat member\"}");
-                        response.add_header("Content-Type", "application/json");
-                        response.add_header("Access-Control-Allow-Origin", "*");
-                        return response;
+                        return errorResponse(401, "Unauthorized");
                     }
 
                     auto body = json::parse(req.body);
                     std::string content = body.value("content", body.value("encryptedContent", ""));
+                    if (content.empty()) {
+                        return errorResponse(400, "Message content cannot be empty");
+                    }
 
-                    std::string msgId = chatService.saveMessage(currentUserId, chatId, content);
-                    std::string createdAt = currentUtcIsoTimestamp();
+                    auto chatOpt = chatService.getChatById(chatId);
+                    if (!chatOpt.has_value()) {
+                        return errorResponse(403, "Forbidden: not a chat member");
+                    }
 
-                    std::string senderUsername = "";
-                    auto chatMembers = chatService.getChatMembers(chatId);
-                    for (const auto& m : chatMembers) {
+                    bool isMember = false;
+                    std::string senderUsername;
+                    for (const auto& m : chatOpt->members) {
                         if (m.userId == currentUserId) {
+                            isMember = true;
                             senderUsername = m.username;
                             break;
                         }
                     }
+                    if (!isMember) {
+                        return errorResponse(403, "Forbidden: not a chat member");
+                    }
 
-                    json res;
-                    res["id"] = msgId;
-                    res["chatId"] = chatId;
-                    res["senderId"] = currentUserId;
-                    res["senderUsername"] = senderUsername;
-                    res["sender_username"] = senderUsername;
-                    res["content"] = content;
-                    res["status"] = "sent";
-                    res["createdAt"] = createdAt;
-                    res["created_at"] = createdAt;
+                    auto savedOpt = chatService.saveMessage(currentUserId, chatId, content);
+                    if (!savedOpt.has_value()) {
+                        return errorResponse(500, "Failed to save message");
+                    }
+
+                    LOG_INFO("[Chat] Message sent via HTTP msg={} chat={} sender={}", savedOpt->id, chatId, currentUserId);
+
+                    json res = {
+                        {"id", savedOpt->id},
+                        {"chatId", chatId},
+                        {"isGroup", chatOpt->isGroup},
+                        {"senderId", currentUserId},
+                        {"senderUsername", senderUsername},
+                        {"content", content},
+                        {"isRead", false},
+                        {"status", "sent"},
+                        {"createdAt", savedOpt->createdAt}
+                    };
 
                     if (wsManager) {
-                        bool isGroupChat = chatService.isGroupChat(chatId);
-                        auto memberIds = chatService.getChatMemberIds(chatId);
-                        json outgoingWs;
-                        outgoingWs["type"] = "message";
-                        outgoingWs["payload"] = {
-                            {"id", msgId},
-                            {"message_id", msgId},
-                            {"chatId", chatId},
-                            {"chat_id", chatId},
-                            {"isGroup", isGroupChat},
-                            {"is_group", isGroupChat},
-                            {"senderId", currentUserId},
-                            {"from_user_id", currentUserId},
-                            {"senderUsername", senderUsername},
-                            {"sender_username", senderUsername},
-                            {"content", content},
-                            {"isRead", false},
-                            {"createdAt", createdAt},
-                            {"created_at", createdAt}
+                        json outgoingWs = {
+                            {"type", "message"},
+                            {"payload", res}
                         };
                         std::string wsPayload = outgoingWs.dump();
-                        for (const auto& memberId : memberIds) {
-                            if (memberId != currentUserId) {
-                                wsManager->sendToUser(memberId, wsPayload);
+                        for (const auto& m : chatOpt->members) {
+                            if (m.userId != currentUserId) {
+                                wsManager->sendToUser(m.userId, wsPayload);
                             }
                         }
                     }
 
-                    crow::response response(crow::status::CREATED, res.dump());
-                    response.add_header("Content-Type", "application/json");
-                    response.add_header("Access-Control-Allow-Origin", "*");
-                    return response;
+                    return jsonResponse(201, res);
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Failed to send message to chat {}: {}", chatId, e.what());
-                    crow::response response(crow::status::BAD_REQUEST, "{\"error\": \"Bad request\"}");
-                    response.add_header("Content-Type", "application/json");
-                    response.add_header("Access-Control-Allow-Origin", "*");
-                    return response;
+                    LOG_WARN("[Chat] HTTP send failed chat={} error=\"{}\"", chatId, e.what());
+                    return errorResponse(400, "Bad request");
                 }
             });
 
@@ -364,20 +230,14 @@ namespace transport::http {
                 try {
                     std::string currentUserId = getUserIdFromAuthHeader(req);
                     if (currentUserId.empty()) {
-                        crow::response response(crow::status::UNAUTHORIZED, "{\"error\": \"Unauthorized\"}");
-                        response.add_header("Content-Type", "application/json");
-                        response.add_header("Access-Control-Allow-Origin", "*");
-                        return response;
+                        return errorResponse(401, "Unauthorized");
                     }
 
                     if (!chatService.isUserInChat(chatId, currentUserId)) {
-                        crow::response response(crow::status::FORBIDDEN, "{\"error\": \"Forbidden: not a chat member\"}");
-                        response.add_header("Content-Type", "application/json");
-                        response.add_header("Access-Control-Allow-Origin", "*");
-                        return response;
+                        return errorResponse(403, "Forbidden: not a chat member");
                     }
 
-                    std::string messageId = "";
+                    std::string messageId;
                     if (!req.body.empty()) {
                         try {
                             auto body = json::parse(req.body);
@@ -386,42 +246,32 @@ namespace transport::http {
                     }
 
                     auto readPairs = chatService.markMessagesAsRead(chatId, currentUserId, messageId);
+                    LOG_DEBUG("[Chat] Marked read chat={} user={} count={}", chatId, currentUserId, readPairs.size());
 
                     if (wsManager && !readPairs.empty()) {
-                        for (const auto& pair : readPairs) {
-                            const std::string& readMsgId = pair.first;
-                            const std::string& originalSenderId = pair.second;
+                        for (const auto& [readMsgId, originalSenderId] : readPairs) {
                             if (!originalSenderId.empty()) {
-                                json readNotice;
-                                readNotice["type"] = "chat.message_read";
-                                readNotice["payload"] = {
-                                    {"chatId", chatId},
-                                    {"chat_id", chatId},
-                                    {"messageId", readMsgId},
-                                    {"message_id", readMsgId},
-                                    {"readerId", currentUserId},
-                                    {"reader_id", currentUserId}
+                                json readNotice = {
+                                    {"type", "chat.message_read"},
+                                    {"payload", {
+                                        {"chatId", chatId},
+                                        {"messageId", readMsgId},
+                                        {"readerId", currentUserId}
+                                    }}
                                 };
                                 wsManager->sendToUser(originalSenderId, readNotice.dump());
                             }
                         }
                     }
 
-                    json res;
-                    res["success"] = true;
-                    res["chatId"] = chatId;
-                    res["markedCount"] = readPairs.size();
-
-                    crow::response response(crow::status::OK, res.dump());
-                    response.add_header("Content-Type", "application/json");
-                    response.add_header("Access-Control-Allow-Origin", "*");
-                    return response;
+                    return jsonResponse(200, {
+                        {"success", true},
+                        {"chatId", chatId},
+                        {"markedCount", readPairs.size()}
+                    });
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Failed to mark messages as read in chat {}: {}", chatId, e.what());
-                    crow::response response(crow::status::INTERNAL_SERVER_ERROR, "{\"error\": \"Internal server error\"}");
-                    response.add_header("Content-Type", "application/json");
-                    response.add_header("Access-Control-Allow-Origin", "*");
-                    return response;
+                    LOG_ERROR("[Chat] Mark read failed chat={} error=\"{}\"", chatId, e.what());
+                    return errorResponse(500, "Internal server error");
                 }
             });
 
@@ -430,94 +280,50 @@ namespace transport::http {
                 try {
                     std::string currentUserId = getUserIdFromAuthHeader(req);
                     if (currentUserId.empty()) {
-                        crow::response response(crow::status::UNAUTHORIZED, "{\"error\": \"Unauthorized\"}");
-                        response.add_header("Content-Type", "application/json");
-                        response.add_header("Access-Control-Allow-Origin", "*");
-                        return response;
+                        return errorResponse(401, "Unauthorized");
                     }
 
                     if (!chatService.isUserInChat(chatId, currentUserId)) {
-                        crow::response response(crow::status::FORBIDDEN, "{\"error\": \"Forbidden: not a chat member\"}");
-                        response.add_header("Content-Type", "application/json");
-                        response.add_header("Access-Control-Allow-Origin", "*");
-                        return response;
+                        return errorResponse(403, "Forbidden: not a chat member");
                     }
 
                     if (!chatService.isGroupChat(chatId)) {
-                        crow::response response(crow::status::BAD_REQUEST, "{\"error\": \"Only group chats support adding members\"}");
-                        response.add_header("Content-Type", "application/json");
-                        response.add_header("Access-Control-Allow-Origin", "*");
-                        return response;
+                        return errorResponse(400, "Only group chats support adding members");
                     }
 
                     auto body = json::parse(req.body);
                     std::vector<std::string> userIds;
                     if (body.contains("userIds") && body["userIds"].is_array()) {
-                        for (const auto& val : body["userIds"]) {
-                            if (val.is_string()) userIds.push_back(val.get<std::string>());
-                            else if (val.is_number()) userIds.push_back(std::to_string(val.get<int64_t>()));
-                        }
+                        extractIdArray(body["userIds"], userIds);
                     } else if (body.contains("memberIds") && body["memberIds"].is_array()) {
-                        for (const auto& val : body["memberIds"]) {
-                            if (val.is_string()) userIds.push_back(val.get<std::string>());
-                            else if (val.is_number()) userIds.push_back(std::to_string(val.get<int64_t>()));
-                        }
+                        extractIdArray(body["memberIds"], userIds);
                     } else if (body.contains("userId") && body["userId"].is_string()) {
                         userIds.push_back(body["userId"].get<std::string>());
                     }
 
                     if (userIds.empty()) {
-                        crow::response response(crow::status::BAD_REQUEST, "{\"error\": \"userIds cannot be empty\"}");
-                        response.add_header("Content-Type", "application/json");
-                        response.add_header("Access-Control-Allow-Origin", "*");
-                        return response;
+                        return errorResponse(400, "userIds cannot be empty");
                     }
 
-                    bool added = chatService.addMembers(chatId, currentUserId, userIds);
-                    if (!added) {
-                        crow::response response(crow::status::INTERNAL_SERVER_ERROR, "{\"error\": \"Failed to add members\"}");
-                        response.add_header("Content-Type", "application/json");
-                        response.add_header("Access-Control-Allow-Origin", "*");
-                        return response;
+                    if (!chatService.addMembers(chatId, currentUserId, userIds)) {
+                        return errorResponse(500, "Failed to add members");
                     }
 
-                    auto updatedMembers = chatService.getChatMembers(chatId);
-                    json membersJson = json::array();
-                    for (const auto& m : updatedMembers) {
-                        membersJson.push_back({
-                            {"id", m.userId},
-                            {"userId", m.userId},
-                            {"username", m.username},
-                            {"publicKey", m.publicKey}
-                        });
+                    auto chatOpt = chatService.getChatById(chatId);
+                    if (!chatOpt.has_value()) {
+                        return errorResponse(404, "Chat not found");
                     }
 
-                    std::string groupName = "";
-                    std::string createdAt = currentUtcIsoTimestamp();
-                    auto userChats = chatService.getUserChats(currentUserId);
-                    for (const auto& c : userChats) {
-                        if (c.id == chatId) {
-                            groupName = c.name;
-                            createdAt = c.createdAt;
-                            break;
-                        }
-                    }
+                    LOG_INFO("[Chat] Members added chat={} added={} by={}", chatId, userIds.size(), currentUserId);
 
-                    json res;
-                    res["id"] = chatId;
-                    res["chatId"] = chatId;
-                    res["isGroup"] = true;
-                    res["is_group"] = true;
-                    res["name"] = groupName;
-                    res["createdAt"] = createdAt;
-                    res["created_at"] = createdAt;
-                    res["members"] = membersJson;
+                    json res = chatToJson(*chatOpt);
                     res["status"] = "success";
 
                     if (wsManager) {
-                        json chatNotice;
-                        chatNotice["type"] = "chat.created";
-                        chatNotice["payload"] = res;
+                        json chatNotice = {
+                            {"type", "chat.created"},
+                            {"payload", res}
+                        };
                         std::string noticePayload = chatNotice.dump();
                         for (const auto& newUid : userIds) {
                             if (newUid != currentUserId) {
@@ -525,29 +331,23 @@ namespace transport::http {
                             }
                         }
 
-                        json updateNotice;
-                        updateNotice["type"] = "chat.members_updated";
-                        updateNotice["payload"] = {
-                            {"chatId", chatId},
-                            {"chat_id", chatId},
-                            {"members", membersJson}
+                        json updateNotice = {
+                            {"type", "chat.members_updated"},
+                            {"payload", {
+                                {"chatId", chatId},
+                                {"members", res["members"]}
+                            }}
                         };
                         std::string updatePayload = updateNotice.dump();
-                        for (const auto& m : updatedMembers) {
+                        for (const auto& m : chatOpt->members) {
                             wsManager->sendToUser(m.userId, updatePayload);
                         }
                     }
 
-                    crow::response response(crow::status::OK, res.dump());
-                    response.add_header("Content-Type", "application/json");
-                    response.add_header("Access-Control-Allow-Origin", "*");
-                    return response;
+                    return jsonResponse(200, res);
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Failed to add members to chat {}: {}", chatId, e.what());
-                    crow::response response(crow::status::INTERNAL_SERVER_ERROR, "{\"error\": \"Internal server error\"}");
-                    response.add_header("Content-Type", "application/json");
-                    response.add_header("Access-Control-Allow-Origin", "*");
-                    return response;
+                    LOG_ERROR("[Chat] Add members failed chat={} error=\"{}\"", chatId, e.what());
+                    return errorResponse(500, "Internal server error");
                 }
             });
 
@@ -556,17 +356,11 @@ namespace transport::http {
                 try {
                     std::string currentUserId = getUserIdFromAuthHeader(req);
                     if (currentUserId.empty()) {
-                        crow::response response(crow::status::UNAUTHORIZED, "{\"error\": \"Unauthorized\"}");
-                        response.add_header("Content-Type", "application/json");
-                        response.add_header("Access-Control-Allow-Origin", "*");
-                        return response;
+                        return errorResponse(401, "Unauthorized");
                     }
 
                     if (!chatService.isUserInChat(chatId, currentUserId)) {
-                        crow::response response(crow::status::FORBIDDEN, "{\"error\": \"Forbidden: not a chat member\"}");
-                        response.add_header("Content-Type", "application/json");
-                        response.add_header("Access-Control-Allow-Origin", "*");
-                        return response;
+                        return errorResponse(403, "Forbidden: not a chat member");
                     }
 
                     auto body = json::parse(req.body);
@@ -595,20 +389,19 @@ namespace transport::http {
 
                     int updatedCount = chatService.syncMessageKeys(chatId, currentUserId, updates);
                     if (updatedCount < 0) {
-                        crow::response response(crow::status::FORBIDDEN, "{\"error\": \"Forbidden\"}");
-                        response.add_header("Content-Type", "application/json");
-                        response.add_header("Access-Control-Allow-Origin", "*");
-                        return response;
+                        return errorResponse(403, "Forbidden");
                     }
+
+                    LOG_INFO("[Chat] Keys synced chat={} updated={} by={}", chatId, updatedCount, currentUserId);
 
                     if (wsManager && updatedCount > 0) {
                         auto memberIds = chatService.getChatMemberIds(chatId);
-                        json syncNotice;
-                        syncNotice["type"] = "chat.keys_synced";
-                        syncNotice["payload"] = {
-                            {"chatId", chatId},
-                            {"chat_id", chatId},
-                            {"updatedCount", updatedCount}
+                        json syncNotice = {
+                            {"type", "chat.keys_synced"},
+                            {"payload", {
+                                {"chatId", chatId},
+                                {"updatedCount", updatedCount}
+                            }}
                         };
                         std::string syncPayload = syncNotice.dump();
                         for (const auto& memberId : memberIds) {
@@ -616,21 +409,14 @@ namespace transport::http {
                         }
                     }
 
-                    json res;
-                    res["success"] = true;
-                    res["chatId"] = chatId;
-                    res["updatedCount"] = updatedCount;
-
-                    crow::response response(crow::status::OK, res.dump());
-                    response.add_header("Content-Type", "application/json");
-                    response.add_header("Access-Control-Allow-Origin", "*");
-                    return response;
+                    return jsonResponse(200, {
+                        {"success", true},
+                        {"chatId", chatId},
+                        {"updatedCount", updatedCount}
+                    });
                 } catch (const std::exception& e) {
-                    LOG_ERROR("[HTTP] Failed to sync keys in chat {}: {}", chatId, e.what());
-                    crow::response response(crow::status::BAD_REQUEST, "{\"error\": \"Invalid request format\"}");
-                    response.add_header("Content-Type", "application/json");
-                    response.add_header("Access-Control-Allow-Origin", "*");
-                    return response;
+                    LOG_WARN("[Chat] Sync keys failed chat={} error=\"{}\"", chatId, e.what());
+                    return errorResponse(400, "Invalid request format");
                 }
             });
     }

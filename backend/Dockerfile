@@ -19,13 +19,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Копируем исходные файлы
+# Копируем исходные файлы и тесты
 COPY CMakeLists.txt ./
 COPY src/ ./src/
+COPY tests/ ./tests/
 
-# Конфигурируем и собираем проект в Release режиме с помощью Ninja
+# Конфигурируем, собираем и прогоняем unit-тесты
 RUN cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    && cmake --build build --target backend_server
+    && cmake --build build \
+    && ctest --test-dir build --output-on-failure
 
 # Runtime stage
 FROM ubuntu:24.04
@@ -33,8 +35,8 @@ FROM ubuntu:24.04
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libssl3 \
     libpq5 \
-    libpqxx-dev \
-    libfmt-dev \
+    libpqxx-7.8t64 \
+    libfmt9 \
     curl \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*

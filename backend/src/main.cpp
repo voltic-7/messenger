@@ -1,6 +1,6 @@
 #include "logger/logger.h"
+#include "logger/crow_log_adapter.h"
 #include "config/config.h"
-#include "security/keys/key_manager.h"
 
 #include "repository/connection_pool.h"
 #include "repository/user/user_repository.h"
@@ -10,22 +10,21 @@
 #include "service/auth/auth_service.h"
 #include "service/chat/chat_service.h"
 
+#include "transport/app_type.h"
+#include "transport/http/http_utils.h"
 #include "transport/http/router/http_router.h"
 #include "transport/ws/hub/ws_connection_manager.h"
 #include "transport/ws/handlers/ws_message_handler.h"
 #include "transport/ws/router/ws_router.h"
 
-#include <crow.h>
-#include <nlohmann/json.hpp>
-
 int main() {
     const auto& config = InitConfig(".env");
-    init_logger(config.log_level, "", config.log_format);
+
+    static logging::CrowLogHandler crowLogHandler;
+    crow::logger::setHandler(&crowLogHandler);
+    crow::logger::setLogLevel(crow::LogLevel::Warning);
 
     uint16_t port = config.server.port;
-    LOG_INFO("[Server] Starting Messenger C++ HTTP Server on port {}...", port);
-
-    security::KeyManager::initializeServerKeys();
 
     std::string dbConnStr = config.db.get_connection_string();
     database::ConnectionPool dbPool(dbConnStr, 10);
@@ -40,49 +39,39 @@ int main() {
     transport::ws::WsConnectionManager wsManager;
     transport::ws::WsMessageHandler wsHandler(wsManager, messageRepo, &chatRepo);
 
-    crow::SimpleApp app;
+    transport::AppType app;
     std::string corsOrigin = config.server.cors_allowed_origins;
 
     transport::http::HttpRouter::registerRoutes(app, authService, chatService, userRepo, &wsManager);
     transport::ws::WsRouter::registerRoutes(app, wsManager, wsHandler);
 
-    CROW_ROUTE(app, "/")([corsOrigin]() {
-        nlohmann::json res;
-        res["status"] = "online";
-        res["service"] = "messenger-backend";
-        crow::response resp(res.dump());
-        resp.add_header("Content-Type", "application/json");
-        resp.add_header("Access-Control-Allow-Origin", corsOrigin);
-        return resp;
+    CROW_ROUTE(app, "/")([]() {
+        return transport::http::jsonResponse(200, {
+            {"status", "online"},
+            {"service", "messenger-backend"}
+        });
     });
 
-    auto healthHandler = [&dbPool, corsOrigin]() {
-        nlohmann::json res;
+    auto healthHandler = [&dbPool]() {
         try {
             auto connHandle = dbPool.acquire();
             if (connHandle->is_open()) {
-                res["status"] = "healthy";
-                res["database"] = "connected";
-                crow::response resp(200, res.dump());
-                resp.add_header("Content-Type", "application/json");
-                resp.add_header("Access-Control-Allow-Origin", corsOrigin);
-                return resp;
+                return transport::http::jsonResponse(200, {
+                    {"status", "healthy"},
+                    {"database", "connected"}
+                });
             }
         } catch (const std::exception& e) {
-            res["status"] = "unhealthy";
-            res["database"] = "disconnected";
-            res["error"] = e.what();
-            crow::response resp(503, res.dump());
-            resp.add_header("Content-Type", "application/json");
-            resp.add_header("Access-Control-Allow-Origin", corsOrigin);
-            return resp;
+            return transport::http::jsonResponse(503, {
+                {"status", "unhealthy"},
+                {"database", "disconnected"},
+                {"error", e.what()}
+            });
         }
-        res["status"] = "unhealthy";
-        res["database"] = "disconnected";
-        crow::response resp(503, res.dump());
-        resp.add_header("Content-Type", "application/json");
-        resp.add_header("Access-Control-Allow-Origin", corsOrigin);
-        return resp;
+        return transport::http::jsonResponse(503, {
+            {"status", "unhealthy"},
+            {"database", "disconnected"}
+        });
     };
 
     CROW_ROUTE(app, "/health")(healthHandler);
@@ -97,6 +86,7 @@ int main() {
             return resp;
         });
 
+    LOG_INFO("[Server] Listening on {}:{}", config.server.host, port);
     app.port(port).multithreaded().run();
     return 0;
 }

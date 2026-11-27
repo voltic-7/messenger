@@ -23,21 +23,7 @@ namespace transport::ws {
 
         connToUser_[conn] = userId;
         userConnections_[userId].insert(conn);
-        LOG_INFO("[WebSocket] User {} connected (active connections: {})", userId, userConnections_[userId].size());
-    }
-
-    void WsConnectionManager::removeConnection(const std::string& userId) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        auto uIt = userConnections_.find(userId);
-        if (uIt != userConnections_.end()) {
-            for (auto* conn : uIt->second) {
-                if (conn != nullptr) {
-                    connToUser_.erase(conn);
-                }
-            }
-            userConnections_.erase(uIt);
-            LOG_INFO("[WebSocket] User {} removed from connection manager", userId);
-        }
+        LOG_INFO("[WS] Connected user={} conns={}", userId, userConnections_[userId].size());
     }
 
     void WsConnectionManager::removeConnectionByConn(crow::websocket::connection* conn) {
@@ -54,9 +40,9 @@ namespace transport::ws {
                 size_t remaining = uIt->second.size();
                 if (remaining == 0) {
                     userConnections_.erase(uIt);
-                    LOG_INFO("[WebSocket] User {} is now completely offline", userId);
+                    LOG_INFO("[WS] Offline user={}", userId);
                 } else {
-                    LOG_INFO("[WebSocket] Connection closed for user {} (remaining active connections: {})", userId, remaining);
+                    LOG_DEBUG("[WS] Connection closed user={} remaining={}", userId, remaining);
                 }
             }
         }
@@ -81,17 +67,11 @@ namespace transport::ws {
                     try {
                         conn->send_text(message);
                     } catch (const std::exception& e) {
-                        LOG_WARN("[WebSocket] Failed to send message to connection of user {}: {}", userId, e.what());
+                        LOG_WARN("[WS] Send failed user={} error=\"{}\"", userId, e.what());
                     }
                 }
             }
         }
-    }
-
-    bool WsConnectionManager::isUserOnline(const std::string& userId) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        auto it = userConnections_.find(userId);
-        return (it != userConnections_.end() && !it->second.empty());
     }
 
 } // namespace transport::ws

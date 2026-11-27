@@ -5,7 +5,7 @@
 
 namespace transport::http {
 
-    void HttpRouter::registerRoutes(crow::SimpleApp& app,
+    void HttpRouter::registerRoutes(transport::AppType& app,
                                    service::AuthService& authService,
                                    service::ChatService& chatService,
                                    database::UserRepository& userRepo,

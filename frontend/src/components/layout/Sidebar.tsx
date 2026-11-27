@@ -9,7 +9,8 @@ import {
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
-import logoUrl from '../../assets/logo.png';
+
+const LOGO_URL = '/logo.png';
 
 interface SidebarProps {
   onChatSelected?: () => void;
@@ -20,18 +21,23 @@ export const Sidebar: React.FC<SidebarProps> = ({ onChatSelected }) => {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
 
-  // Close drawer if user presses back on phone
-  React.useEffect(() => {
-    if (isDrawerOpen) {
-      window.history.pushState({ app: 'messenger', view: 'drawer' }, '');
-      const handleDrawerPop = () => {
-        setIsDrawerOpen(false);
-      };
-      window.addEventListener('popstate', handleDrawerPop, { once: true });
-      return () => {
-        window.removeEventListener('popstate', handleDrawerPop);
-      };
+  const closeDrawer = () => {
+    setIsDrawerOpen(false);
+    if (window.history.state?.view === 'drawer') {
+      window.history.back();
     }
+  };
+
+  React.useEffect(() => {
+    if (!isDrawerOpen) return;
+    window.history.pushState({ app: 'messenger', view: 'drawer' }, '');
+    const handleDrawerPop = () => {
+      setIsDrawerOpen(false);
+    };
+    window.addEventListener('popstate', handleDrawerPop, { once: true });
+    return () => {
+      window.removeEventListener('popstate', handleDrawerPop);
+    };
   }, [isDrawerOpen]);
 
   const colors = getAvatarColors(user?.username);
@@ -49,7 +55,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onChatSelected }) => {
         <div className="fixed inset-0 z-50 flex">
           <div
             className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity"
-            onClick={() => setIsDrawerOpen(false)}
+            onClick={closeDrawer}
           />
 
           <div className="relative w-72 max-w-[85vw] h-full bg-[#0f172a] border-r border-[#1e293b] shadow-2xl flex flex-col z-50 animate-drawer-in select-none pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
@@ -61,7 +67,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onChatSelected }) => {
                   {getInitials(user?.username)}
                 </div>
                 <button
-                  onClick={() => setIsDrawerOpen(false)}
+                  onClick={closeDrawer}
                   className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[#94a3b8] hover:text-white rounded-full hover:bg-[#1e293b] transition-colors cursor-pointer"
                   aria-label="Закрыть меню"
                 >
@@ -79,7 +85,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onChatSelected }) => {
             <div className="flex-1 py-2 overflow-y-auto space-y-0.5 text-sm">
               <button
                 onClick={() => {
-                  setIsDrawerOpen(false);
+                  closeDrawer();
                   setShowProfileModal(true);
                 }}
                 className="w-full px-4 py-3 text-left text-[#f8fafc] hover:bg-[#17223b] flex items-center gap-3.5 transition-colors cursor-pointer"
@@ -100,7 +106,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onChatSelected }) => {
             </div>
 
             <div className="p-3 border-t border-[#1e293b] bg-[#0b101b] text-[12px] text-[#94a3b8] flex items-center gap-2.5">
-              <img src={logoUrl} alt="Messenger" className="w-7 h-7 rounded-full object-cover shrink-0 select-none" />
+              <img src={LOGO_URL} alt="Messenger" className="w-7 h-7 rounded-full object-cover shrink-0 select-none" />
               <div className="flex flex-col gap-0.5">
                 <span className="text-[#f8fafc] font-medium leading-none">messenger</span>
                 <span className="text-[11px] leading-none">Версия 1.0.0</span>

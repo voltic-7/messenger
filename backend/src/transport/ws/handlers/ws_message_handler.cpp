@@ -1,8 +1,5 @@
 #include "ws_message_handler.h"
 #include <nlohmann/json.hpp>
-#include <chrono>
-#include <iomanip>
-#include <sstream>
 #include "logger/logger.h"
 #include "security/crypto/crypto_service.h"
 
@@ -11,12 +8,12 @@ using json = nlohmann::json;
 namespace transport::ws {
 
     namespace {
-        std::string currentUtcIsoTimestamp() {
-            auto now = std::chrono::system_clock::now();
-            auto in_time_t = std::chrono::system_clock::to_time_t(now);
-            std::stringstream ss;
-            ss << std::put_time(std::gmtime(&in_time_t), "%Y-%m-%dT%H:%M:%SZ");
-            return ss.str();
+        void sendWsError(crow::websocket::connection& conn, const std::string& message) {
+            json err = {
+                {"type", "error"},
+                {"payload", {{"message", message}}}
+            };
+            conn.send_text(err.dump());
         }
     }
 
@@ -31,9 +28,10 @@ namespace transport::ws {
             std::string type = j.value("type", "");
 
             if (type == "ping") {
-                json pong;
-                pong["type"] = "pong";
-                pong["payload"] = json::object();
+                json pong = {
+                    {"type", "pong"},
+                    {"payload", json::object()}
+                };
                 conn.send_text(pong.dump());
                 return;
             }
@@ -44,173 +42,169 @@ namespace transport::ws {
                 std::string uid = security::CryptoService::verifyToken(token);
                 if (!uid.empty()) {
                     connectionManager_.addConnection(uid, &conn);
-                    LOG_INFO("[WebSocket] Client authenticated, userId: {}", uid);
+                    LOG_DEBUG("[WS] Auth ok user={}", uid);
 
-                    json ack;
-                    ack["type"] = "auth_ack";
-                    ack["payload"] = {
-                        {"status", "authenticated"},
-                        {"userId", uid}
+                    json ack = {
+                        {"type", "auth_ack"},
+                        {"payload", {
+                            {"status", "authenticated"},
+                            {"userId", uid}
+                        }}
                     };
                     conn.send_text(ack.dump());
                 } else {
-                    json err;
-                    err["type"] = "error";
-                    err["payload"] = {{"message", "Invalid auth token"}};
-                    conn.send_text(err.dump());
+                    LOG_WARN("[WS] Auth rejected ip={}", conn.get_remote_ip());
+                    sendWsError(conn, "Invalid auth token");
                 }
                 return;
             }
 
             if (type == "chat.read" || type == "read") {
                 if (senderUserId.empty()) {
+                    sendWsError(conn, "Unauthorized: please authenticate first");
                     return;
                 }
 
                 auto payload = j.contains("payload") ? j["payload"] : j;
-                std::string msgId = payload.value("message_id", payload.value("messageId", ""));
-                std::string chatId = payload.value("chat_id", payload.value("chatId", ""));
-
-                if (!chatId.empty()) {
-                    auto readPairs = messageRepo_.markMessagesAsRead(chatId, senderUserId, msgId);
-                    LOG_INFO("[WebSocket] Messages marked as read in chat {}: count={}", chatId, readPairs.size());
-
-                    for (const auto& pair : readPairs) {
-                        const std::string& readMsgId = pair.first;
-                        const std::string& originalSenderId = pair.second;
-                        if (!originalSenderId.empty()) {
-                            json readNotice;
-                            readNotice["type"] = "chat.message_read";
-                            readNotice["payload"] = {
-                                {"chatId", chatId},
-                                {"chat_id", chatId},
-                                {"messageId", readMsgId},
-                                {"message_id", readMsgId},
-                                {"readerId", senderUserId},
-                                {"reader_id", senderUserId}
-                            };
-                            connectionManager_.sendToUser(originalSenderId, readNotice.dump());
-                        }
-                    }
-
-                    json ack;
-                    ack["type"] = "chat.read_ack";
-                    ack["payload"] = {
-                        {"chatId", chatId},
-                        {"chat_id", chatId},
-                        {"messageId", msgId},
-                        {"message_id", msgId},
-                        {"markedCount", readPairs.size()}
-                    };
-                    conn.send_text(ack.dump());
-                }
-                return;
-            }
-
-            if (type == "chat.send_message" || type == "message" || type.empty()) {
-                if (senderUserId.empty()) {
-                    json err;
-                    err["type"] = "error";
-                    err["payload"] = {{"message", "Unauthorized: please authenticate with valid token first"}};
-                    conn.send_text(err.dump());
-                    return;
-                }
-
-                json payload = j;
-                if (j.contains("payload")) {
-                    payload = j["payload"];
-                }
-
-                std::string chatId = payload.value("chat_id", payload.value("chatId", ""));
-                std::string text = payload.value("content", payload.value("encrypted_payload", ""));
-                std::string clientMsgId = payload.value("clientMsgId", "");
-                std::string recipientId = payload.value("to_user_id", payload.value("recipientId", ""));
-
+                std::string msgId = payload.value("messageId", payload.value("message_id", ""));
+                std::string chatId = payload.value("chatId", payload.value("chat_id", ""));
                 if (chatId.empty()) {
-                    json err;
-                    err["type"] = "error";
-                    err["payload"] = {{"message", "Missing chat_id parameter"}};
-                    conn.send_text(err.dump());
                     return;
                 }
 
                 if (chatRepo_ && !chatRepo_->isMember(chatId, senderUserId)) {
-                    LOG_WARN("[WebSocket] Access denied: user {} is not a member of chat {}", senderUserId, chatId);
-                    json err;
-                    err["type"] = "error";
-                    err["payload"] = {{"message", "Forbidden: you are not a member of this chat"}};
-                    conn.send_text(err.dump());
+                    LOG_WARN("[WS] Read forbidden chat={} user={}", chatId, senderUserId);
+                    sendWsError(conn, "Forbidden: you are not a member of this chat");
                     return;
                 }
 
-                std::string effectiveSenderId = senderUserId;
-                LOG_INFO("[WebSocket] Message from user '{}' to chat '{}'", effectiveSenderId, chatId);
+                auto readPairs = messageRepo_.markMessagesAsRead(chatId, senderUserId, msgId);
+                LOG_DEBUG("[WS] Read chat={} user={} count={}", chatId, senderUserId, readPairs.size());
 
-                std::string senderUsername = payload.value("senderUsername", payload.value("sender_username", ""));
-                if (senderUsername.empty() && chatRepo_ && !chatId.empty()) {
-                    auto members = chatRepo_->getChatMembers(chatId);
-                    for (const auto& m : members) {
-                        if (m.userId == effectiveSenderId) {
-                            senderUsername = m.username;
-                            break;
-                        }
+                for (const auto& [readMsgId, originalSenderId] : readPairs) {
+                    if (!originalSenderId.empty()) {
+                        json readNotice = {
+                            {"type", "chat.message_read"},
+                            {"payload", {
+                                {"chatId", chatId},
+                                {"messageId", readMsgId},
+                                {"readerId", senderUserId}
+                            }}
+                        };
+                        connectionManager_.sendToUser(originalSenderId, readNotice.dump());
                     }
                 }
 
-                std::string savedMsgId = messageRepo_.saveMessage(effectiveSenderId, chatId, text);
-
-                bool isGroupChat = chatRepo_ ? chatRepo_->isGroup(chatId) : false;
-                std::string createdAt = currentUtcIsoTimestamp();
-                json outgoingJson;
-                outgoingJson["type"] = (type == "chat.send_message") ? "chat.new_message" : "message";
-                outgoingJson["payload"] = {
-                    {"id", savedMsgId},
-                    {"message_id", savedMsgId},
-                    {"chatId", chatId},
-                    {"chat_id", chatId},
-                    {"isGroup", isGroupChat},
-                    {"is_group", isGroupChat},
-                    {"senderId", effectiveSenderId},
-                    {"from_user_id", effectiveSenderId},
-                    {"senderUsername", senderUsername},
-                    {"sender_username", senderUsername},
-                    {"content", text},
-                    {"isRead", false},
-                    {"createdAt", createdAt},
-                    {"created_at", createdAt}
-                };
-
-                if (chatRepo_ && !chatId.empty()) {
-                    auto members = chatRepo_->getChatMemberIds(chatId);
-                    for (const auto& memberId : members) {
-                        if (memberId != effectiveSenderId) {
-                            connectionManager_.sendToUser(memberId, outgoingJson.dump());
-                        }
-                    }
-                } else if (!recipientId.empty()) {
-                    connectionManager_.sendToUser(recipientId, outgoingJson.dump());
-                }
-
-                json ack;
-                ack["type"] = (type == "chat.send_message") ? "chat.message_ack" : "message_ack";
-                ack["payload"] = {
-                    {"status", "delivered"},
-                    {"chatId", chatId},
-                    {"chat_id", chatId},
-                    {"messageId", savedMsgId},
-                    {"clientMsgId", clientMsgId}
+                json ack = {
+                    {"type", "chat.read_ack"},
+                    {"payload", {
+                        {"chatId", chatId},
+                        {"messageId", msgId},
+                        {"markedCount", readPairs.size()}
+                    }}
                 };
                 conn.send_text(ack.dump());
                 return;
             }
 
-        } catch (const std::exception& e) {
-            LOG_ERROR("[WebSocket] Error processing message: {}", e.what());
+            if (type == "chat.send_message" || type == "message") {
+                if (senderUserId.empty()) {
+                    sendWsError(conn, "Unauthorized: please authenticate with valid token first");
+                    return;
+                }
 
-            json err;
-            err["type"] = "error";
-            err["error"] = "Invalid message format";
-            conn.send_text(err.dump());
+                json payload = j.contains("payload") ? j["payload"] : j;
+                std::string chatId = payload.value("chatId", payload.value("chat_id", ""));
+                std::string text = payload.value("content", payload.value("encrypted_payload", ""));
+                std::string clientMsgId = payload.value("clientMsgId", "");
+                std::string recipientId = payload.value("to_user_id", payload.value("recipientId", ""));
+
+                if (chatId.empty()) {
+                    sendWsError(conn, "Missing chatId parameter");
+                    return;
+                }
+                if (text.empty()) {
+                    sendWsError(conn, "Message content cannot be empty");
+                    return;
+                }
+
+                bool isGroupChat = false;
+                std::string senderUsername = payload.value("senderUsername", payload.value("sender_username", ""));
+                std::vector<std::string> recipientIds;
+
+                if (chatRepo_) {
+                    auto chatOpt = chatRepo_->getChatById(chatId);
+                    bool isMember = false;
+                    if (chatOpt.has_value()) {
+                        isGroupChat = chatOpt->isGroup;
+                        recipientIds.reserve(chatOpt->members.size());
+                        for (const auto& m : chatOpt->members) {
+                            if (m.userId == senderUserId) {
+                                isMember = true;
+                                if (senderUsername.empty()) {
+                                    senderUsername = m.username;
+                                }
+                            } else {
+                                recipientIds.push_back(m.userId);
+                            }
+                        }
+                    }
+
+                    if (!isMember) {
+                        LOG_WARN("[WS] Forbidden chat={} user={}", chatId, senderUserId);
+                        sendWsError(conn, "Forbidden: you are not a member of this chat");
+                        return;
+                    }
+                } else if (!recipientId.empty()) {
+                    recipientIds.push_back(recipientId);
+                }
+
+                auto savedOpt = messageRepo_.saveMessage(senderUserId, chatId, text);
+                if (!savedOpt.has_value()) {
+                    sendWsError(conn, "Failed to save message");
+                    return;
+                }
+
+                LOG_INFO("[WS] Message sent msg={} chat={} sender={}", savedOpt->id, chatId, senderUserId);
+
+                json outgoingJson = {
+                    {"type", (type == "chat.send_message") ? "chat.new_message" : "message"},
+                    {"payload", {
+                        {"id", savedOpt->id},
+                        {"chatId", chatId},
+                        {"isGroup", isGroupChat},
+                        {"senderId", senderUserId},
+                        {"senderUsername", senderUsername},
+                        {"content", text},
+                        {"isRead", false},
+                        {"createdAt", savedOpt->createdAt}
+                    }}
+                };
+                std::string outgoingStr = outgoingJson.dump();
+                for (const auto& targetId : recipientIds) {
+                    connectionManager_.sendToUser(targetId, outgoingStr);
+                }
+
+                json ack = {
+                    {"type", (type == "chat.send_message") ? "chat.message_ack" : "message_ack"},
+                    {"payload", {
+                        {"status", "delivered"},
+                        {"chatId", chatId},
+                        {"messageId", savedOpt->id},
+                        {"clientMsgId", clientMsgId}
+                    }}
+                };
+                conn.send_text(ack.dump());
+                return;
+            }
+
+            LOG_WARN("[WS] Unsupported packet type=\"{}\" user={}", type, senderUserId.empty() ? "anonymous" : senderUserId);
+            sendWsError(conn, "Unsupported packet type");
+
+        } catch (const std::exception& e) {
+            LOG_ERROR("[WS] Message parse error user={} error=\"{}\"",
+                      senderUserId.empty() ? "anonymous" : senderUserId, e.what());
+            sendWsError(conn, "Invalid message format");
         }
     }
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useChat } from '../contexts/ChatContext';
 import { useAuth } from '../contexts/AuthContext';
 import { ChatListItem } from './chat/ChatListItem';
@@ -17,6 +17,9 @@ import { Button } from './ui/Button';
 import { User } from '../types';
 import { api } from '../services/api';
 import { getInitials, getAvatarColors } from '../utils/formatters';
+import { createLogger } from '../utils/logger';
+
+const log = createLogger('Chat');
 
 interface ChatListProps {
   onChatSelected?: () => void;
@@ -51,21 +54,46 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
   const [selectedGroupUsers, setSelectedGroupUsers] = useState<User[]>([]);
   const [isCreatingGroup, setIsCreatingGroup] = useState(false);
 
-  const handleUserSearch = async (query: string) => {
+  const directSearchTimerRef = useRef<number | null>(null);
+  const directSearchSeqRef = useRef<number>(0);
+  const groupSearchTimerRef = useRef<number | null>(null);
+  const groupSearchSeqRef = useRef<number>(0);
+
+  useEffect(() => {
+    return () => {
+      if (directSearchTimerRef.current) clearTimeout(directSearchTimerRef.current);
+      if (groupSearchTimerRef.current) clearTimeout(groupSearchTimerRef.current);
+    };
+  }, []);
+
+  const handleUserSearch = (query: string) => {
     setUserSearchQuery(query);
+    if (directSearchTimerRef.current) {
+      clearTimeout(directSearchTimerRef.current);
+    }
+    const seq = ++directSearchSeqRef.current;
+
     if (!query.trim()) {
       setFoundUsers([]);
+      setIsSearchingUsers(false);
       return;
     }
+
     setIsSearchingUsers(true);
-    try {
-      const users = await api.searchUsers(query);
-      setFoundUsers(users.filter((u) => u.id !== user?.id));
-    } catch (err) {
-      console.error('Failed to search users:', err);
-    } finally {
-      setIsSearchingUsers(false);
-    }
+    directSearchTimerRef.current = window.setTimeout(async () => {
+      try {
+        const users = await api.searchUsers(query);
+        if (seq !== directSearchSeqRef.current) return;
+        setFoundUsers(users.filter((u) => u.id !== user?.id));
+      } catch (err) {
+        if (seq !== directSearchSeqRef.current) return;
+        log.error('Failed to search users:', err);
+      } finally {
+        if (seq === directSearchSeqRef.current) {
+          setIsSearchingUsers(false);
+        }
+      }
+    }, 200);
   };
 
   const handleStartDirectChat = async (targetUser: User) => {
@@ -76,27 +104,39 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
       setFoundUsers([]);
       onChatSelected?.();
     } catch (err) {
-      console.error('Failed to create chat:', err);
+      log.error('Failed to create chat:', err);
     }
   };
 
-  const loadGroupUsers = async (query: string = '') => {
+  const loadGroupUsers = (query: string = '') => {
+    if (groupSearchTimerRef.current) {
+      clearTimeout(groupSearchTimerRef.current);
+    }
+    const seq = ++groupSearchSeqRef.current;
     const trimmed = query.trim();
+
     if (!trimmed) {
       setAvailableGroupUsers([]);
       setIsLoadingGroupUsers(false);
       return;
     }
+
     setIsLoadingGroupUsers(true);
-    try {
-      const users = await api.searchUsers(trimmed);
-      setAvailableGroupUsers(users.filter((u) => u.id !== user?.id));
-    } catch (err) {
-      console.error('Failed to search users for group:', err);
-      setAvailableGroupUsers([]);
-    } finally {
-      setIsLoadingGroupUsers(false);
-    }
+    groupSearchTimerRef.current = window.setTimeout(async () => {
+      try {
+        const users = await api.searchUsers(trimmed);
+        if (seq !== groupSearchSeqRef.current) return;
+        setAvailableGroupUsers(users.filter((u) => u.id !== user?.id));
+      } catch (err) {
+        if (seq !== groupSearchSeqRef.current) return;
+        log.error('Failed to search users for group:', err);
+        setAvailableGroupUsers([]);
+      } finally {
+        if (seq === groupSearchSeqRef.current) {
+          setIsLoadingGroupUsers(false);
+        }
+      }
+    }, 200);
   };
 
   const handleOpenNewGroupModal = () => {
@@ -106,16 +146,13 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
     setGroupUserSearchQuery('');
     setSelectedGroupUsers([]);
     setAvailableGroupUsers([]);
+    groupSearchSeqRef.current += 1;
   };
 
   const toggleGroupUserSelection = (targetUser: User) => {
     setSelectedGroupUsers((prev) => {
       const exists = prev.some((u) => u.id === targetUser.id);
-      if (exists) {
-        return prev.filter((u) => u.id !== targetUser.id);
-      } else {
-        return [...prev, targetUser];
-      }
+      return exists ? prev.filter((u) => u.id !== targetUser.id) : [...prev, targetUser];
     });
   };
 
@@ -131,7 +168,7 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
       setGroupUserSearchQuery('');
       onChatSelected?.();
     } catch (err) {
-      console.error('Failed to create group:', err);
+      log.error('Failed to create group:', err);
     } finally {
       setIsCreatingGroup(false);
     }
@@ -201,6 +238,13 @@ export const ChatList: React.FC<ChatListProps> = ({ onChatSelected, onOpenDrawer
           </div>
         )}
       </div>
+
+      {showFabMenu && (
+        <div
+          className="fixed inset-0 z-10"
+          onClick={() => setShowFabMenu(false)}
+        />
+      )}
 
       <div className="absolute bottom-6 right-5 z-20">
         {showFabMenu && (

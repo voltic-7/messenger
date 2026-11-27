@@ -2,6 +2,7 @@
 
 #include <string>
 #include <vector>
+#include <optional>
 #include <memory>
 #include "../connection_pool.h"
 
@@ -31,13 +32,9 @@ namespace database {
     class ChatRepository {
     public:
         explicit ChatRepository(ConnectionPool& pool);
-        explicit ChatRepository(const std::string& connStr);
 
         // Create new chat between users (inserts into chats and chat_members)
         std::string createChat(const std::vector<std::string>& userIds, bool isGroup = false, const std::string& name = "");
-
-        // Add member to chat
-        void addMember(const std::string& chatId, const std::string& userId);
 
         // Add multiple members to chat
         void addMembers(const std::string& chatId, const std::vector<std::string>& userIds);
@@ -45,20 +42,17 @@ namespace database {
         // Get list of user's chats
         std::vector<ChatRecord> getUserChats(const std::string& userId);
 
+        // Get single chat metadata and members by ID
+        std::optional<ChatRecord> getChatById(const std::string& chatId);
+
         // Check if user is a member of chat
         bool isMember(const std::string& chatId, const std::string& userId);
 
         // Check if chat is a group
         bool isGroup(const std::string& chatId);
 
-        // Check if chat exists
-        bool chatExists(const std::string& chatId);
-
         // Get list of chat member IDs
         std::vector<std::string> getChatMemberIds(const std::string& chatId);
-
-        // Get detailed list of chat members
-        std::vector<ChatMemberInfo> getChatMembers(const std::string& chatId);
 
     private:
         std::shared_ptr<ConnectionPool> pool_;

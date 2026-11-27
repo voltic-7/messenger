@@ -1,8 +1,12 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { User, KeyPairData, UserCredentials } from '../types';
-import { api } from '../services/api';
+import { api, ApiError } from '../services/api';
 import { wsClient } from '../services/websocket';
 import { CryptoService } from '../security/crypto/crypto';
+import { createLogger } from '../utils/logger';
+
+const log = createLogger('Auth');
+const cryptoLog = createLogger('Crypto');
 
 interface AuthContextType {
   user: User | null;
@@ -15,7 +19,6 @@ interface AuthContextType {
   login: (credentials: UserCredentials) => Promise<void>;
   register: (credentials: UserCredentials) => Promise<void>;
   logout: () => void;
-  updateUserPublicKey: (publicKeyPem: string) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -29,10 +32,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isInitializing, setIsInitializing] = useState<boolean>(true);
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
+  const logout = useCallback(() => {
+    wsClient.disconnect();
+    api.setToken(null);
+    setUser((prevUser) => {
+      if (prevUser?.username) {
+        sessionStorage.removeItem(`messenger_session_aes_${prevUser.username}`);
+      }
+      return null;
+    });
+    setToken(null);
+    setKeysData(null);
+    setSessionAesKey(null);
+    setSessionAesBase64(null);
+    localStorage.removeItem('messenger_current_user');
+    localStorage.removeItem('messenger_auth_token');
+  }, []);
+
   const initCryptoForUser = useCallback(async (username: string) => {
     try {
       const storedKeys = localStorage.getItem(`messenger_keys_${username}`);
-      let userKeys: KeyPairData;
+      let userKeys: KeyPairData | null = null;
 
       if (storedKeys) {
         userKeys = JSON.parse(storedKeys);
@@ -56,7 +76,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setSessionAesBase64(base64Aes);
       }
     } catch (err) {
-      console.error('Failed to init crypto in AuthProvider:', err);
+      cryptoLog.error('Failed to init crypto:', err);
     }
   }, []);
 
@@ -75,15 +95,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setToken(savedToken);
             api.setToken(savedToken);
           }
+
           try {
             await initCryptoForUser(parsedUser.username);
           } catch (cryptoErr) {
-            console.warn('Crypto init notice during session restore:', cryptoErr);
+            cryptoLog.warn('Crypto init notice during session restore:', cryptoErr);
           }
+
           wsClient.connect(savedToken);
+
+          // Validate token in the background so expired/deleted sessions auto-logout
+          api.getCurrentUser()
+            .then((freshUser) => {
+              if (!isMounted) return;
+              setUser(freshUser);
+              localStorage.setItem('messenger_current_user', JSON.stringify(freshUser));
+            })
+            .catch((err) => {
+              if (!isMounted) return;
+              if (err instanceof ApiError && (err.status === 401 || err.status === 404)) {
+                logout();
+              }
+            });
         } catch (err) {
-          console.error('Session restoration failed:', err);
-          if (!savedToken) {
+          log.error('Session restoration failed:', err);
+          if (isMounted) {
             logout();
           }
         }
@@ -97,16 +133,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       isMounted = false;
     };
-  }, [initCryptoForUser]);
+  }, [initCryptoForUser, logout]);
 
   const login = async (credentials: UserCredentials) => {
     setIsLoading(true);
     try {
       const res = await api.login(credentials);
 
-      const storedKeys = localStorage.getItem(`messenger_keys_${credentials.username}`);
+      // Always prefer decrypting the server vault key with current password so stale local keys are overwritten
       const encKey = res.user?.encryptedPrivateKey || res.encryptedPrivateKey;
-      if (!storedKeys && encKey) {
+      if (encKey) {
         try {
           const decryptedPrivKeyPem = await CryptoService.decryptPrivateKey(encKey, credentials.password);
           const pubKeyPem = res.user?.publicKey || '';
@@ -119,7 +155,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           localStorage.setItem(`messenger_keys_${credentials.username}`, JSON.stringify(restoredKeys));
           setKeysData(restoredKeys);
         } catch (decErr) {
-          console.error('Failed to decrypt and restore private key:', decErr);
+          cryptoLog.error('Failed to decrypt and restore private key:', decErr);
         }
       }
 
@@ -169,26 +205,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const logout = () => {
-    wsClient.disconnect();
-    api.setToken(null);
-    setUser(null);
-    setToken(null);
-    setKeysData(null);
-    setSessionAesKey(null);
-    setSessionAesBase64(null);
-    localStorage.removeItem('messenger_current_user');
-    localStorage.removeItem('messenger_auth_token');
-  };
-
-  const updateUserPublicKey = (publicKeyPem: string) => {
-    if (user) {
-      const updated = { ...user, publicKey: publicKeyPem };
-      setUser(updated);
-      localStorage.setItem('messenger_current_user', JSON.stringify(updated));
-    }
-  };
-
   return (
     <AuthContext.Provider
       value={{
@@ -202,7 +218,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         login,
         register,
         logout,
-        updateUserPublicKey,
       }}
     >
       {children}

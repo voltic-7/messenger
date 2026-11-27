@@ -40,8 +40,6 @@ namespace database {
         ConnectionHandle acquire();
         void release(std::unique_ptr<pqxx::connection> conn);
 
-        const std::string& getConnectionString() const { return connStr_; }
-
     private:
         std::string connStr_;
         size_t poolSize_;

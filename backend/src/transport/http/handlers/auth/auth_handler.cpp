@@ -1,5 +1,6 @@
 #include "auth_handler.h"
-#include "security/keys/key_manager.h"
+#include "logger/logger.h"
+#include "transport/http/http_utils.h"
 #include "security/crypto/crypto_service.h"
 #include <nlohmann/json.hpp>
 
@@ -7,75 +8,47 @@ using json = nlohmann::json;
 
 namespace transport::http {
 
-void AuthHandler::registerRoutes(crow::SimpleApp& app, service::AuthService& authService, database::UserRepository& userRepo) {
-    auto serverKeyHandler = []() {
-        std::string serverKey = security::KeyManager::getServerPublicKey();
-        json response;
-        response["public_key"] = serverKey;
-        response["publicKey"] = serverKey;
-        response["keyId"] = "server-key-1";
-
-        crow::response resp(200, response.dump());
-        resp.add_header("Content-Type", "application/json");
-        resp.add_header("Access-Control-Allow-Origin", "*");
-        return resp;
-    };
-
-    CROW_ROUTE(app, "/api/crypto/server-key").methods(crow::HTTPMethod::GET)(serverKeyHandler);
-    CROW_ROUTE(app, "/api/auth/server-key").methods(crow::HTTPMethod::GET)(serverKeyHandler);
-
+void AuthHandler::registerRoutes(transport::AppType& app, service::AuthService& authService, database::UserRepository& userRepo) {
     CROW_ROUTE(app, "/api/auth/register").methods(crow::HTTPMethod::POST)([&authService](const crow::request& req) {
         try {
             auto body = json::parse(req.body);
             std::string username = body.at("username").get<std::string>();
             std::string password = body.at("password").get<std::string>();
-            std::string publicKey = body.value("public_key", body.value("publicKey", ""));
-            std::string encryptedPrivateKey = body.value("encrypted_private_key", body.value("encryptedPrivateKey", ""));
+            std::string publicKey = body.value("publicKey", body.value("public_key", ""));
+            std::string encryptedPrivateKey = body.value("encryptedPrivateKey", body.value("encrypted_private_key", ""));
 
-            std::string registeredUserId = "";
+            if (username.size() < 3 || username.size() > 50 || password.size() < 6) {
+                LOG_WARN("[Auth] Register rejected username={} reason=\"invalid length\"", username);
+                return errorResponse(400, "Username must be 3-50 chars and password at least 6 chars");
+            }
+
+            std::string registeredUserId;
             std::string error = authService.registerUser(username, password, publicKey, encryptedPrivateKey, &registeredUserId);
             if (!error.empty()) {
-                json errJson;
-                errJson["error"] = error;
                 int status = (error == "Invalid RSA public key") ? 400 : 409;
-                crow::response resp(status, errJson.dump());
-                resp.add_header("Content-Type", "application/json");
-                resp.add_header("Access-Control-Allow-Origin", "*");
-                return resp;
+                LOG_WARN("[Auth] Register rejected username={} status={} reason=\"{}\"", username, status, error);
+                return errorResponse(status, error);
             }
 
-            auto loginRes = authService.loginUser(username, password);
+            std::string token = security::CryptoService::generateToken(registeredUserId);
+            LOG_INFO("[Auth] Registered user={} username={}", registeredUserId, username);
 
-            json response;
-            response["message"] = "User registered successfully";
-            if (loginRes.success && loginRes.data.has_value()) {
-                const auto& authData = *loginRes.data;
-                response["token"] = authData.token;
-                response["user"] = {
-                    {"id", authData.userId},
-                    {"username", authData.username},
+            json response = {
+                {"message", "User registered successfully"},
+                {"token", token},
+                {"user", {
+                    {"id", registeredUserId},
+                    {"username", username},
                     {"publicKey", publicKey},
-                    {"encryptedPrivateKey", authData.encryptedPrivateKey}
-                };
-                response["user_id"] = authData.userId;
-                response["username"] = authData.username;
-                response["serverPublicKey"] = security::KeyManager::getServerPublicKey();
-                response["encryptedPrivateKey"] = authData.encryptedPrivateKey;
-                response["encrypted_private_key"] = authData.encryptedPrivateKey;
-            }
-
-            crow::response resp(201, response.dump());
-            resp.add_header("Content-Type", "application/json");
-            resp.add_header("Access-Control-Allow-Origin", "*");
-            return resp;
+                    {"encryptedPrivateKey", encryptedPrivateKey}
+                }},
+                {"encryptedPrivateKey", encryptedPrivateKey}
+            };
+            return jsonResponse(201, response);
 
         } catch (const std::exception& e) {
-            json errJson;
-            errJson["error"] = std::string("Bad request: ") + e.what();
-            crow::response resp(400, errJson.dump());
-            resp.add_header("Content-Type", "application/json");
-            resp.add_header("Access-Control-Allow-Origin", "*");
-            return resp;
+            LOG_WARN("[Auth] Register bad request error=\"{}\"", e.what());
+            return errorResponse(400, std::string("Bad request: ") + e.what());
         }
     });
 
@@ -87,82 +60,53 @@ void AuthHandler::registerRoutes(crow::SimpleApp& app, service::AuthService& aut
 
             auto loginRes = authService.loginUser(username, password);
             if (!loginRes.success || !loginRes.data.has_value()) {
-                json errJson;
-                errJson["error"] = loginRes.error.empty() ? "Invalid username or password" : loginRes.error;
+                std::string errMsg = loginRes.error.empty() ? "Invalid username or password" : loginRes.error;
                 int statusCode = (loginRes.error == "User not found") ? 404 : 401;
-                crow::response resp(statusCode, errJson.dump());
-                resp.add_header("Content-Type", "application/json");
-                resp.add_header("Access-Control-Allow-Origin", "*");
-                return resp;
+                LOG_WARN("[Auth] Login failed username={} status={} reason=\"{}\"", username, statusCode, errMsg);
+                return errorResponse(statusCode, errMsg);
             }
 
             const auto& authData = *loginRes.data;
-            json response;
-            response["token"] = authData.token;
-            response["user"] = {
-                {"id", authData.userId},
-                {"username", authData.username},
-                {"publicKey", authData.publicKey},
+            LOG_INFO("[Auth] Login ok user={} username={}", authData.userId, authData.username);
+
+            json response = {
+                {"token", authData.token},
+                {"user", {
+                    {"id", authData.userId},
+                    {"username", authData.username},
+                    {"publicKey", authData.publicKey},
+                    {"encryptedPrivateKey", authData.encryptedPrivateKey}
+                }},
                 {"encryptedPrivateKey", authData.encryptedPrivateKey}
             };
-            response["user_id"] = authData.userId;
-            response["username"] = authData.username;
-            response["serverPublicKey"] = security::KeyManager::getServerPublicKey();
-            response["encryptedPrivateKey"] = authData.encryptedPrivateKey;
-            response["encrypted_private_key"] = authData.encryptedPrivateKey;
-
-            crow::response resp(200, response.dump());
-            resp.add_header("Content-Type", "application/json");
-            resp.add_header("Access-Control-Allow-Origin", "*");
-            return resp;
+            return jsonResponse(200, response);
 
         } catch (const std::exception& e) {
-            json errJson;
-            errJson["error"] = std::string("Bad request: ") + e.what();
-            crow::response resp(400, errJson.dump());
-            resp.add_header("Content-Type", "application/json");
-            resp.add_header("Access-Control-Allow-Origin", "*");
-            return resp;
+            LOG_WARN("[Auth] Login bad request error=\"{}\"", e.what());
+            return errorResponse(400, std::string("Bad request: ") + e.what());
         }
     });
 
     CROW_ROUTE(app, "/api/auth/me").methods(crow::HTTPMethod::GET)([&userRepo](const crow::request& req) {
-        std::string authHeader = req.get_header_value("Authorization");
-        std::string token = "";
-        if (authHeader.rfind("Bearer ", 0) == 0) {
-            token = authHeader.substr(7);
-        }
-
-        std::string uid = security::CryptoService::verifyToken(token);
+        std::string uid = getUserIdFromAuthHeader(req);
         if (uid.empty()) {
-            crow::response resp(401, "{\"error\": \"Unauthorized\"}");
-            resp.add_header("Content-Type", "application/json");
-            resp.add_header("Access-Control-Allow-Origin", "*");
-            return resp;
+            return errorResponse(401, "Unauthorized");
         }
 
         auto userOpt = userRepo.findById(uid);
         if (!userOpt.has_value()) {
-            crow::response resp(404, "{\"error\": \"User not found\"}");
-            resp.add_header("Content-Type", "application/json");
-            resp.add_header("Access-Control-Allow-Origin", "*");
-            return resp;
+            return errorResponse(404, "User not found");
         }
 
-        json res;
-        res["user"] = {
-            {"id", userOpt->id},
-            {"username", userOpt->username},
-            {"publicKey", userOpt->publicKey},
-            {"encryptedPrivateKey", userOpt->encryptedPrivateKey}
+        json res = {
+            {"user", {
+                {"id", userOpt->id},
+                {"username", userOpt->username},
+                {"publicKey", userOpt->publicKey},
+                {"encryptedPrivateKey", userOpt->encryptedPrivateKey}
+            }}
         };
-        res["encryptedPrivateKey"] = userOpt->encryptedPrivateKey;
-        res["encrypted_private_key"] = userOpt->encryptedPrivateKey;
-
-        crow::response resp(200, res.dump());
-        resp.add_header("Content-Type", "application/json");
-        resp.add_header("Access-Control-Allow-Origin", "*");
-        return resp;
+        return jsonResponse(200, res);
     });
 }
 

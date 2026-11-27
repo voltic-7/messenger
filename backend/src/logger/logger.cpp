@@ -1,17 +1,44 @@
 #include "logger.h"
 
-#include <nlohmann/json.hpp>
-
-#include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <ctime>
 #include <iostream>
 
-void Logger::init(LogLevel level, const std::string& log_file_path, LogFormat format) {
+namespace {
+    const char* getComponentColor(std::string_view component) {
+        if (component == "DB") return "\033[35m";       // magenta
+        if (component == "HTTP") return "\033[36m";     // cyan
+        if (component == "WS") return "\033[96m";       // bright cyan
+        if (component == "Auth") return "\033[94m";     // bright blue
+        if (component == "Chat") return "\033[34m";     // blue
+        if (component == "Config" || component == "Server") return "\033[92m"; // bright green
+        if (component == "Crow") return "\033[90m";     // gray
+        return "\033[37m";
+    }
+
+    void extractComponent(const std::string& message, std::string& outComponent, std::string& outBody) {
+        if (!message.empty() && message.front() == '[') {
+            size_t closeBracket = message.find(']');
+            if (closeBracket != std::string::npos && closeBracket > 1) {
+                outComponent = message.substr(1, closeBracket - 1);
+                size_t after = closeBracket + 1;
+                while (after < message.size() && message[after] == ' ') {
+                    after++;
+                }
+                outBody = message.substr(after);
+                return;
+            }
+        }
+        outComponent = "App";
+        outBody = message;
+    }
+}
+
+void Logger::init(LogLevel level, const std::string& log_file_path) {
     std::lock_guard<std::mutex> lock(mutex_);
-    current_level_ = level;
-    current_format_ = format;
+    current_level_.store(level, std::memory_order_relaxed);
 
     if (!log_file_path.empty()) {
         file_stream_ = std::make_unique<std::ofstream>(log_file_path, std::ios::app);
@@ -22,18 +49,8 @@ void Logger::init(LogLevel level, const std::string& log_file_path, LogFormat fo
     }
 }
 
-void Logger::init(const std::string& level_str, const std::string& log_file_path, const std::string& format_str) {
-    init(parse_level(level_str), log_file_path, parse_format(format_str));
-}
-
-void Logger::set_level(LogLevel level) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    current_level_ = level;
-}
-
-LogLevel Logger::get_level() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return current_level_;
+void Logger::init(const std::string& level_str, const std::string& log_file_path) {
+    init(parse_level(level_str), log_file_path);
 }
 
 LogLevel Logger::parse_level(std::string_view level_str) {
@@ -47,29 +64,6 @@ LogLevel Logger::parse_level(std::string_view level_str) {
     if (upper == "WARN" || upper == "WARNING") return LogLevel::WARN;
     if (upper == "ERROR") return LogLevel::ERROR;
     return LogLevel::INFO;
-}
-
-void Logger::set_format(LogFormat format) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    current_format_ = format;
-}
-
-LogFormat Logger::get_format() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return current_format_;
-}
-
-LogFormat Logger::parse_format(std::string_view format_str) {
-    std::string upper;
-    upper.reserve(format_str.size());
-    for (char c : format_str) {
-        upper.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
-    }
-
-    if (upper == "JSON") {
-        return LogFormat::JSON;
-    }
-    return LogFormat::TEXT;
 }
 
 void Logger::write_log(LogLevel level, const std::string& message) {
@@ -86,68 +80,40 @@ void Logger::write_log(LogLevel level, const std::string& message) {
 
     char time_str[32];
     std::strftime(time_str, sizeof(time_str), "%Y-%m-%d %H:%M:%S", &tm_buf);
-    std::string text_timestamp = fmt::format("{}.{:03d}", time_str, ms.count());
+    std::string timestamp = fmt::format("{}.{:03d}", time_str, ms.count());
 
     const char* level_name = "INFO";
-    const char* color_code = "\033[32m"; // green
+    const char* level_color = "\033[32m";
 
     switch (level) {
         case LogLevel::DEBUG:
             level_name = "DEBUG";
-            color_code = "\033[36m"; // cyan
+            level_color = "\033[36m";
             break;
         case LogLevel::INFO:
             level_name = "INFO";
-            color_code = "\033[32m"; // green
+            level_color = "\033[32m";
             break;
         case LogLevel::WARN:
             level_name = "WARN";
-            color_code = "\033[33m"; // yellow
+            level_color = "\033[33m";
             break;
         case LogLevel::ERROR:
             level_name = "ERROR";
-            color_code = "\033[31m"; // red
+            level_color = "\033[31m";
             break;
     }
 
-    std::string console_line;
-    std::string file_line;
+    std::string component;
+    std::string body;
+    extractComponent(message, component, body);
+    std::string badge = "[" + component + "]";
+    const char* comp_color = getComponentColor(component);
 
-    if (current_format_ == LogFormat::JSON) {
-        // Extract component if message starts with [Component]
-        std::string component = "App";
-        std::string msg = message;
-        if (!message.empty() && message.front() == '[') {
-            size_t close_bracket = message.find(']');
-            if (close_bracket != std::string::npos && close_bracket > 1) {
-                component = message.substr(1, close_bracket - 1);
-                size_t after_bracket = close_bracket + 1;
-                while (after_bracket < message.size() && message[after_bracket] == ' ') {
-                    after_bracket++;
-                }
-                msg = message.substr(after_bracket);
-            }
-        }
-
-        char iso_time[32];
-        std::strftime(iso_time, sizeof(iso_time), "%Y-%m-%dT%H:%M:%S", &tm_buf);
-        std::string iso_timestamp = fmt::format("{}.{:03d}Z", iso_time, ms.count());
-
-        nlohmann::json j;
-        j["timestamp"] = iso_timestamp;
-        j["level"] = level_name;
-        j["component"] = component;
-        j["message"] = msg;
-
-        console_line = j.dump() + "\n";
-        file_line = console_line;
-    } else {
-        console_line = fmt::format(
-            "\033[90m[{}]\033[0m {}[{:<5}]\033[0m {}\n",
-            text_timestamp, color_code, level_name, message
-        );
-        file_line = fmt::format("[{}] [{:<5}] {}\n", text_timestamp, level_name, message);
-    }
+    std::string console_line = fmt::format(
+        "\033[90m{}\033[0m  {}{:<5}\033[0m  {}{:<8}\033[0m  {}\n",
+        timestamp, level_color, level_name, comp_color, badge, body
+    );
 
     std::lock_guard<std::mutex> lock(mutex_);
 
@@ -160,6 +126,7 @@ void Logger::write_log(LogLevel level, const std::string& message) {
     }
 
     if (file_stream_ && file_stream_->is_open()) {
+        std::string file_line = fmt::format("{}  {:<5}  {:<8}  {}\n", timestamp, level_name, badge, body);
         *file_stream_ << file_line;
         file_stream_->flush();
     }

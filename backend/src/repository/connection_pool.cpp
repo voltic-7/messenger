@@ -45,7 +45,6 @@ namespace database {
 
     ConnectionPool::ConnectionPool(std::string connStr, size_t poolSize)
         : connStr_(std::move(connStr)), poolSize_(poolSize == 0 ? 1 : poolSize) {
-        LOG_INFO("[DB] Initializing PostgreSQL connection pool (size: {})...", poolSize_);
         for (size_t i = 0; i < poolSize_; ++i) {
             try {
                 auto conn = std::make_unique<pqxx::connection>(connStr_);
@@ -54,10 +53,11 @@ namespace database {
                     totalCreated_++;
                 }
             } catch (const std::exception& e) {
-                LOG_WARN("[DB] Failed to open connection during pool initialization: {}", e.what());
+                LOG_WARN("[DB] Failed to open initial connection error=\"{}\"", e.what());
                 break;
             }
         }
+        LOG_INFO("[DB] PostgreSQL pool ready connected={}/{}", totalCreated_, poolSize_);
     }
 
     ConnectionPool::~ConnectionPool() {

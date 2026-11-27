@@ -16,9 +16,3 @@ export interface KeyPairData {
   privateKeyPem: string;
   keyFingerprint: string;
 }
-
-export interface AuthSession {
-  token: string;
-  user: User;
-  sessionKey?: string; // AES session key (Base64)
-}

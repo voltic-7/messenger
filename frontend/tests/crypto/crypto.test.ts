@@ -35,65 +35,50 @@ describe('Hybrid Crypto Service (RSA-OAEP + AES-GCM)', () => {
   });
 
   it('performs end-to-end hybrid key exchange (RSA wraps AES key)', async () => {
-    // 1. Server generates RSA keypair
     const serverRsa = await CryptoService.generateRsaKeyPair();
-
-    // 2. Client generates AES session key
     const clientAes = await CryptoService.generateAesKey();
 
-    // 3. Client wraps AES key with Server RSA Public Key
     const encryptedSessionKeyBase64 = await CryptoService.encryptSessionKeyWithRsa(
       clientAes,
       serverRsa.publicKey
     );
     expect(encryptedSessionKeyBase64).toBeDefined();
 
-    // 4. Server unwraps AES key using RSA Private Key
     const serverDecryptedAes = await CryptoService.decryptSessionKeyWithRsa(
       encryptedSessionKeyBase64,
       serverRsa.privateKey
     );
 
-    // 5. Client encrypts payload
     const plaintext = 'Передача защищенных данных через Crow C++ WebSocket';
     const ciphertextPayload = await CryptoService.encryptAesGcm(clientAes, plaintext);
 
-    // 6. Server decrypts payload using unwrapped AES key
     const serverDecryptedText = await CryptoService.decryptAesGcm(serverDecryptedAes, ciphertextPayload);
     expect(serverDecryptedText).toBe(plaintext);
   });
 
   it('supports dual-wrapped hybrid payload for sender and recipient', async () => {
-    // Alice (sender)
     const aliceKeys = await CryptoService.generateRsaKeyPair();
-    // Bob (recipient)
     const bobKeys = await CryptoService.generateRsaKeyPair();
 
-    // Ephemeral AES
     const ephemeralAes = await CryptoService.generateAesKey();
     const secretText = 'Конфиденциальное сообщение между Алисой и Бобом';
 
-    // Encrypt content with ephemeral AES
     const serializedAes = await CryptoService.encryptAesGcm(ephemeralAes, secretText);
     const parsedPayload = JSON.parse(serializedAes);
 
-    // Wrap for Bob (recipient)
     const wrappedForBob = await CryptoService.encryptSessionKeyWithRsa(ephemeralAes, bobKeys.publicKey);
-    // Wrap for Alice (sender)
     const wrappedForAlice = await CryptoService.encryptSessionKeyWithRsa(ephemeralAes, aliceKeys.publicKey);
 
-    // Bob unwraps and decrypts
     const bobAes = await CryptoService.decryptSessionKeyWithRsa(wrappedForBob, bobKeys.privateKey);
     const bobDecrypted = await CryptoService.decryptAesGcm(bobAes, JSON.stringify(parsedPayload));
     expect(bobDecrypted).toBe(secretText);
 
-    // Alice unwraps and decrypts
     const aliceAes = await CryptoService.decryptSessionKeyWithRsa(wrappedForAlice, aliceKeys.privateKey);
     const aliceDecrypted = await CryptoService.decryptAesGcm(aliceAes, JSON.stringify(parsedPayload));
     expect(aliceDecrypted).toBe(secretText);
   });
 
-  it('encrypts and decrypts private RSA key using password derivation (Zero-Knowledge Key Vault)', async () => {
+  it('encrypts and decrypts private RSA key using password derivation', async () => {
     const keyPair = await CryptoService.generateRsaKeyPair();
     const originalPrivPem = await CryptoService.exportPrivateKeyPem(keyPair.privateKey);
     const password = 'StrongMasterPassword123!@#';

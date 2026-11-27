@@ -22,8 +22,3 @@ export interface Message {
   status?: MessageStatus;
   isOutgoing?: boolean;
 }
-
-export interface SendMessagePayload {
-  chatId: string;
-  content: string;
-}

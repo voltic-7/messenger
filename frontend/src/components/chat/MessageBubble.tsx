@@ -47,6 +47,24 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   const senderColor = getUsernameColor(displayName);
   const avatarColors = getAvatarColors(displayName);
 
+  const isKeyUnavailable = message.content === '[E2EE_KEY_UNAVAILABLE]';
+  const isUndecryptable = message.content === '[Зашифрованное E2EE сообщение]';
+  const isEncryptedStub = isKeyUnavailable || isUndecryptable;
+
+  const encryptedStubLabel = isKeyUnavailable
+    ? showSenderHeader
+      ? 'Сообщение отправлено до вашего вступления в группу'
+      : 'Ключ шифрования для этого сообщения недоступен'
+    : 'Не удалось расшифровать сообщение';
+
+  const metaClasses = `inline-flex items-center gap-1 text-[11px] leading-none select-none ${
+    message.status === 'failed'
+      ? 'text-rose-400'
+      : isOutgoing
+      ? 'text-blue-100/85'
+      : 'text-[#94a3b8]'
+  }`;
+
   return (
     <div
       className={`flex items-end gap-2 mb-2 px-2 select-text group ${
@@ -77,29 +95,26 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           </div>
         )}
 
-        {message.content === '[E2EE_KEY_UNAVAILABLE]' || message.content === '[Зашифрованное E2EE сообщение]' ? (
-          <div className="flex items-center gap-1.5 text-[12.5px] text-[#94a3b8] italic py-0.5 select-none pr-12 sm:pr-14">
-            <Lock className="w-3.5 h-3.5 text-amber-400/90 shrink-0" />
-            <span>Сообщение отправлено до вашего вступления в группу</span>
+        {isEncryptedStub ? (
+          <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1 py-0.5">
+            <div className="flex items-center gap-1.5 text-[12.5px] text-[#94a3b8] italic select-none">
+              <Lock className="w-3.5 h-3.5 text-amber-400/90 shrink-0" />
+              <span>{encryptedStubLabel}</span>
+            </div>
+            <div className={metaClasses}>
+              <span title="E2EE зашифровано">{formatMessageTime(message.createdAt)}</span>
+              {renderStatus()}
+            </div>
           </div>
         ) : (
-          <div className="break-words whitespace-pre-wrap select-text pr-12 sm:pr-14">
-            {message.content}
+          <div className="flow-root break-words whitespace-pre-wrap select-text">
+            <span>{message.content}</span>
+            <span className={`float-right ml-2.5 mt-2 -mb-0.5 ${metaClasses}`}>
+              <span title="E2EE зашифровано">{formatMessageTime(message.createdAt)}</span>
+              {renderStatus()}
+            </span>
           </div>
         )}
-
-        <div
-          className={`absolute bottom-1.5 right-2 flex items-center gap-1 text-[11px] select-none ${
-            message.status === 'failed'
-              ? 'text-rose-400'
-              : isOutgoing
-              ? 'text-blue-100/85'
-              : 'text-[#94a3b8]'
-          }`}
-        >
-          <span title="E2EE зашифровано">{formatMessageTime(message.createdAt)}</span>
-          {renderStatus()}
-        </div>
       </div>
     </div>
   );

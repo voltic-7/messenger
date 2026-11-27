@@ -4,7 +4,8 @@ import { ChatProvider } from './contexts/ChatContext';
 import { Auth } from './components/Auth';
 import { MainLayout } from './components/layout/MainLayout';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import logoUrl from './assets/logo.png';
+
+const LOGO_URL = '/logo.png';
 
 const InsecureOriginBanner: React.FC = () => {
   const [dismissed, setDismissed] = useState(false);
@@ -41,7 +42,7 @@ const MessengerContent: React.FC = () => {
     return (
       <div className="h-screen h-[100dvh] w-full max-w-full flex flex-col items-center justify-center bg-[#0b0f19] text-[#f8fafc] select-none">
         <div className="w-16 h-16 rounded-full overflow-hidden mb-4 animate-pulse select-none">
-          <img src={logoUrl} alt="Messenger Logo" className="w-full h-full object-cover" />
+          <img src={LOGO_URL} alt="Messenger Logo" className="w-full h-full object-cover" />
         </div>
         <p className="text-base font-medium tracking-wide text-[#f8fafc]">
           messenger
