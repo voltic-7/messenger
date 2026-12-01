@@ -1,4 +1,5 @@
 #include "message_repository.h"
+#include "../connection_pool.h"
 #include "../uuid_utils.h"
 #include "logger/logger.h"
 #include <pqxx/pqxx>

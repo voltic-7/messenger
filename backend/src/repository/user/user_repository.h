@@ -4,9 +4,10 @@
 #include <optional>
 #include <vector>
 #include <memory>
-#include "../connection_pool.h"
 
 namespace database {
+
+    class ConnectionPool;
 
     struct UserRecord {
         std::string id;

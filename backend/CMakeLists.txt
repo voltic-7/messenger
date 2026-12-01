@@ -23,37 +23,57 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(Crow)
 
-file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h"
+set(CORE_SOURCES
+    src/config/config.cpp
+    src/config/config.h
+    src/logger/logger.cpp
+    src/logger/logger.h
+    src/security/crypto/crypto_service.cpp
+    src/security/crypto/crypto_service.h
+    src/security/keys/key_manager.cpp
+    src/security/keys/key_manager.h
+    src/transport/ws/hub/ws_connection_manager.cpp
+    src/transport/ws/hub/ws_connection_manager.h
 )
 
-add_executable(backend_server ${SOURCES})
-target_include_directories(backend_server PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(backend_server PRIVATE
+add_library(backend_core_lib STATIC ${CORE_SOURCES})
+target_include_directories(backend_core_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(backend_core_lib PUBLIC
     Crow::Crow
     fmt::fmt
     nlohmann_json::nlohmann_json
-    OpenSSL::SSL
     OpenSSL::Crypto
-    PkgConfig::PQXX
     Threads::Threads
 )
 
+file(GLOB_RECURSE SERVER_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h"
+)
+foreach(core_file ${CORE_SOURCES})
+    list(REMOVE_ITEM SERVER_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/${core_file}")
+endforeach()
+
+add_executable(backend_server ${SERVER_SOURCES})
+target_link_libraries(backend_server PRIVATE
+    backend_core_lib
+    OpenSSL::SSL
+    PkgConfig::PQXX
+)
+
+enable_testing()
+
+function(add_backend_test target_name source_file ctest_name)
+    add_executable(${target_name} ${source_file})
+    target_include_directories(${target_name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    target_link_libraries(${target_name} PRIVATE backend_core_lib)
+    add_test(NAME ${ctest_name} COMMAND ${target_name})
+endfunction()
+
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/crypto/test_crypto.cpp")
-    enable_testing()
-    add_executable(test_crypto
-        tests/crypto/test_crypto.cpp
-        src/security/crypto/crypto_service.cpp
-        src/config/config.cpp
-        src/logger/logger.cpp
-    )
-    target_include_directories(test_crypto PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-    target_link_libraries(test_crypto PRIVATE
-        fmt::fmt
-        nlohmann_json::nlohmann_json
-        OpenSSL::Crypto
-        Threads::Threads
-    )
-    add_test(NAME CryptoTests COMMAND test_crypto)
+    add_backend_test(test_crypto tests/crypto/test_crypto.cpp CryptoTests)
 endif()
+add_backend_test(test_key_manager tests/security/test_key_manager.cpp KeyManagerTests)
+add_backend_test(test_core_utils tests/common/test_core_utils.cpp CoreUtilsTests)
+add_backend_test(test_http_utils tests/transport/test_http_utils.cpp HttpUtilsTests)
+add_backend_test(test_ws_connection_manager tests/transport/test_ws_connection_manager.cpp WsConnectionManagerTests)
