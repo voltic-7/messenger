@@ -1,0 +1,89 @@
+digraph MessengerUseCaseDiagram {
+    label="UML Диаграмма прецедентов (Use Case Diagram): Мессенджер реального времени";
+    labelloc="t";
+    fontsize=16;
+    fontname="Arial,sans-serif";
+    rankdir=LR;
+    nodesep=0.5;
+    ranksep=0.8;
+
+    node [fontname="Arial,sans-serif", fontsize=10];
+    edge [fontname="Arial,sans-serif", fontsize=9];
+
+    // Акторы
+    node [shape=box, style="filled,rounded", fillcolor="#EDF2F7", color="#4A5568", penwidth=1.5];
+    actor_guest [label="<<Actor>>\nГость\n(Неавторизованный\nпользователь)"];
+    actor_user  [label="<<Actor>>\nПользователь\n(Авторизованный)"];
+    actor_ws    [label="<<Actor / System>>\nWebSocket Сервер\n(C++20 Crow)"];
+    actor_db    [label="<<Actor / System>>\nБаза данных\nPostgreSQL 16"];
+
+    // Наследование акторов
+    actor_guest -> actor_user [arrowhead="empty", style="solid", label="вход / регистрация"];
+
+    // Границы системы мессенджера
+    subgraph cluster_messenger {
+        label="Система «Messenger»";
+        style="filled,dashed";
+        fillcolor="#F7FAFC";
+        color="#CBD5E0";
+        penwidth=1.5;
+
+        node [shape=ellipse, style="filled", fillcolor="#EBF8FF", color="#3182CE", penwidth=1.2];
+
+        // Вход и профили
+        uc_reg          [label="Регистрация аккаунта\n(логин, пароль, RSA ключ)"];
+        uc_auth         [label="Вход в систему\nи получение JWT токена"];
+        uc_server_key   [label="Получение публичного\nключа сервера"];
+        uc_search_users [label="Поиск собеседников\nпо логину"];
+        uc_get_peer_key [label="Получение публичного\nключа собеседника"];
+
+        // Чаты
+        uc_direct_chat  [label="Создание личного чата\n(1-на-1)"];
+        uc_group_chat   [label="Создание группового\nчата"];
+        uc_view_chats   [label="Просмотр списка\nсвоих чатов"];
+        uc_history      [label="Загрузка истории\nсообщений (скролл)"];
+
+        // Сообщения и безопасность
+        uc_e2ee         [label="Локальное шифрование\nсообщения (E2EE)"];
+        uc_send_ws      [label="Отправка сообщения\nчерез WebSocket"];
+        uc_relay_msg    [label="Доставка сообщения\nполучателю онлайн"];
+        uc_save_db      [label="Сохранение шифротекста\nв базе данных"];
+        uc_send_ack     [label="Подтверждение доставки\n(Message ACK)"];
+        uc_receive_msg  [label="Получение и локальная\nрасшифровка"];
+        uc_ping         [label="Проверка связи\n(Heartbeat Ping/Pong)"];
+    }
+
+    // Связи гостя
+    actor_guest -> uc_reg;
+    actor_guest -> uc_auth;
+    actor_guest -> uc_server_key;
+
+    // Связи пользователя
+    actor_user -> uc_search_users;
+    actor_user -> uc_direct_chat;
+    actor_user -> uc_group_chat;
+    actor_user -> uc_view_chats;
+    actor_user -> uc_history;
+    actor_user -> uc_send_ws;
+    actor_user -> uc_receive_msg;
+    actor_user -> uc_ping;
+
+    // Включения и расширения (include / extend)
+    uc_send_ws -> uc_e2ee [style="dashed", arrowhead="vee", label="<<include>>"];
+    uc_send_ws -> uc_get_peer_key [style="dashed", arrowhead="vee", label="<<include>>"];
+    uc_history -> uc_view_chats [style="dashed", arrowhead="vee", label="<<extend>>"];
+
+    // Связи с сервером
+    uc_send_ws -> actor_ws [style="solid", color="#C53030"];
+    actor_ws -> uc_relay_msg [style="solid", color="#C53030"];
+    actor_ws -> uc_save_db [style="solid", color="#4A5568"];
+    actor_ws -> uc_send_ack [style="solid", color="#276749"];
+    uc_send_ack -> actor_user [style="dashed", arrowhead="vee", label="статус отправки"];
+    uc_relay_msg -> uc_receive_msg [style="dashed", arrowhead="vee", label="пуш в сокет"];
+
+    // Связи с БД
+    uc_reg -> actor_db [style="dashed", label="запись"];
+    uc_auth -> actor_db [style="dashed", label="чтение хеша"];
+    uc_save_db -> actor_db [style="dashed", label="INSERT"];
+    uc_history -> actor_db [style="dashed", label="SELECT"];
+}

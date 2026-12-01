@@ -1,0 +1,88 @@
+digraph MessengerSequenceDiagram {
+    label="UML Диаграмма последовательности: Сценарий сквозного шифрования и отправки сообщения";
+    labelloc="t";
+    fontsize=16;
+    fontname="Arial,sans-serif";
+    rankdir=TB;
+    nodesep=0.4;
+    ranksep=0.45;
+
+    node [fontname="Arial,sans-serif", fontsize=9];
+    edge [fontname="Arial,sans-serif", fontsize=8];
+
+    // Участники сценария (Заголовки линий жизни)
+    {
+        rank=same;
+        p_alice  [shape=box, style="filled", fillcolor="#C6F6D5", label="Отправитель (Алиса)\n[Web-клиент]"];
+        p_api    [shape=box, style="filled", fillcolor="#BEE3F8", label="REST API Сервер\n[KeyManager / Crow]"];
+        p_ws     [shape=box, style="filled", fillcolor="#FED7D7", label="WebSocket Hub\n[WsRouter & Сессии]"];
+        p_db     [shape=box, style="filled", fillcolor="#E2E8F0", label="СУБД PostgreSQL 16\n[Репозиторий]"];
+        p_bob    [shape=box, style="filled", fillcolor="#FEFCBF", label="Получатель (Боб)\n[Web-клиент]"];
+    }
+
+    // Линии жизни
+    p_alice -> step1_a   [style="dashed", arrowhead="none"];
+    p_api   -> step1_api [style="dashed", arrowhead="none"];
+
+    // 1. Запрос ключа
+    step1_a   [shape=point, width=0.1];
+    step1_api [shape=point, width=0.1];
+    step1_a -> step1_api [label="1. GET /crypto/public-key?user_id=Bob", color="#2B6CB0"];
+
+    // 2. Ответ с публичным ключом
+    step2_a   [shape=point, width=0.1];
+    step2_api [shape=point, width=0.1];
+    step1_api -> step2_api [style="solid", color="#2B6CB0", label="Поиск ключа Боба в БД"];
+    step2_api -> step2_a   [style="dashed", arrowhead="vee", label="2. 200 OK (Открытый ключ RSA Боба)", color="#2B6CB0"];
+
+    // 3. Заметка: локальное шифрование
+    step3_note [shape=note, style="filled", fillcolor="#FFFFF0", color="#D69E2E",
+                label="3. Локально у Алисы (в браузере):\n- Генерация случайного ключа AES-256\n- Шифрование текста сообщения по AES-GCM\n- Шифрование ключа AES публичным ключом RSA Боба"];
+    step2_a -> step3_note [style="dashed", arrowhead="none"];
+
+    // 4. Отправка в WebSocket
+    step4_a  [shape=point, width=0.1];
+    step4_ws [shape=point, width=0.1];
+    p_ws     -> step4_ws [style="dashed", arrowhead="none"];
+    step3_note -> step4_a [style="dashed", arrowhead="none"];
+    step4_a -> step4_ws [label="4. WS: {\"type\": \"chat.send_message\", payload: {chat_id, encrypted_payload}}", color="#C53030", penwidth=1.5];
+
+    // 5. Проверка прав и сохранение в БД
+    step5_ws [shape=point, width=0.1];
+    step5_db [shape=point, width=0.1];
+    p_db     -> step5_db [style="dashed", arrowhead="none"];
+    step4_ws -> step5_ws [style="solid", color="#4A5568", label="Проверка прав на чат"];
+    step5_ws -> step5_db [label="5. SQL: INSERT INTO messages (chat_id, sender_id, content)", color="#4A5568"];
+
+    // 6. Подтверждение от БД
+    step6_db [shape=point, width=0.1];
+    step6_ws [shape=point, width=0.1];
+    step5_db -> step6_db [style="solid", color="#4A5568", label="Commit OK"];
+    step6_db -> step6_ws [style="dashed", arrowhead="vee", label="6. Запись сохранена (id, created_at)", color="#4A5568"];
+
+    // 7. Квитанция доставки Алисе (ACK)
+    step7_ws [shape=point, width=0.1];
+    step7_a  [shape=point, width=0.1];
+    step6_ws -> step7_ws [style="dashed", arrowhead="none"];
+    step4_a  -> step7_a  [style="dashed", arrowhead="none"];
+    step7_ws -> step7_a  [style="dashed", arrowhead="vee", label="7. WS: {\"type\": \"chat.message_ack\", status: \"delivered\"}", color="#276749"];
+
+    // 8. Пересылка сообщения Бобу
+    step8_ws [shape=point, width=0.1];
+    step8_b  [shape=point, width=0.1];
+    p_bob    -> step8_b  [style="dashed", arrowhead="none"];
+    step7_ws -> step8_ws [style="dashed", arrowhead="none"];
+    step8_ws -> step8_b  [label="8. WS: {\"type\": \"chat.new_message\", payload: {id, sender_id, encrypted_payload}}", color="#C53030", penwidth=1.5];
+
+    // 9. Заметка: локальная расшифровка
+    step9_note [shape=note, style="filled", fillcolor="#FFFFF0", color="#D69E2E",
+                label="9. Локально у Боба (в браузере):\n- Расшифровка AES-ключа своим приватным ключом RSA\n- Расшифровка текста сообщения по AES-GCM\n- Отображение сообщения в окне чата"];
+    step8_b -> step9_note [style="dashed", arrowhead="none"];
+
+    // 10. Отметка о прочтении
+    step10_b  [shape=point, width=0.1];
+    step10_ws [shape=point, width=0.1];
+    step9_note -> step10_b [style="dashed", arrowhead="none"];
+    step8_ws   -> step10_ws [style="dashed", arrowhead="none"];
+    step10_b  -> step10_ws [label="10. WS: {\"type\": \"chat.read\", message_id}", color="#2B6CB0"];
+}
